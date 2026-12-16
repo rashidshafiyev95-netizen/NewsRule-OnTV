@@ -1,5 +1,16 @@
 import React from 'react';
-import { Cpu, HardDrive, Monitor, Zap, Check, X, ShieldAlert, SlidersHorizontal, RefreshCw } from 'lucide-react';
+import {
+  Activity,
+  Cpu,
+  HardDrive,
+  Monitor,
+  Zap,
+  Check,
+  X,
+  ShieldAlert,
+  SlidersHorizontal,
+  RefreshCw,
+} from 'lucide-react';
 import { HardwareMetrics, ProfileMode } from '../types/news';
 import { soundFx } from '../services/soundFx';
 
@@ -10,6 +21,7 @@ interface HardwareDiagnosticsModalProps {
   currentMode: ProfileMode;
   onSelectMode: (mode: ProfileMode) => void;
   onRefreshMetrics: () => void;
+  isProbing?: boolean;
   screensaverTimeoutSec?: number;
   onChangeScreensaverTimeout?: (sec: number) => void;
   onLaunchScreensaver?: () => void;
@@ -22,6 +34,7 @@ export const HardwareDiagnosticsModal: React.FC<HardwareDiagnosticsModalProps> =
   currentMode,
   onSelectMode,
   onRefreshMetrics,
+  isProbing = false,
   screensaverTimeoutSec = 60,
   onChangeScreensaverTimeout,
   onLaunchScreensaver,
@@ -52,11 +65,13 @@ export const HardwareDiagnosticsModal: React.FC<HardwareDiagnosticsModalProps> =
                 soundFx.playSelect();
                 onRefreshMetrics();
               }}
-              className="p-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors border border-zinc-300 dark:border-zinc-700"
+              disabled={isProbing}
+              className="px-3 py-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-300 transition-colors border border-zinc-300 dark:border-zinc-700 flex items-center gap-1.5 text-xs font-mono font-bold disabled:opacity-60"
               title="Re-probe Hardware"
               aria-label="Re-probe Hardware"
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${isProbing ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{isProbing ? 'Probing...' : 'Re-probe'}</span>
             </button>
             <button
               onClick={() => {
@@ -73,18 +88,25 @@ export const HardwareDiagnosticsModal: React.FC<HardwareDiagnosticsModalProps> =
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto space-y-5 pr-1.5 text-sm">
-          {/* Telemetry Metric Cards */}
+          {/* Primary Telemetry Metric Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-800">
               <div className="flex items-center gap-2 text-zinc-600 dark:text-zinc-400 text-xs mb-1">
                 <HardDrive className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 <span>System RAM</span>
               </div>
-              <div className="text-2xl font-bold font-mono text-zinc-950 dark:text-zinc-100">
-                ~{metrics.totalRamGb} GB
+              <div className="text-2xl font-bold font-mono text-zinc-950 dark:text-zinc-100 tabular-nums">
+                {metrics.totalRamGb}
+                {metrics.ramIsCapped ? '+' : ''} GB
               </div>
               <span className={`text-[10px] font-mono ${metrics.totalRamGb < 3 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
-                {metrics.totalRamGb < 3 ? 'Below 3GB Threshold' : 'Optimal Capacity'}
+                {metrics.ramSource === 'deviceMemory'
+                  ? metrics.ramIsCapped
+                    ? 'Browser API (8GB Privacy Cap)'
+                    : 'DeviceMemory API'
+                  : metrics.ramSource === 'heapEstimate'
+                    ? 'JS Heap Estimate'
+                    : 'Privacy-Safe Estimate'}
               </span>
             </div>
 
@@ -93,7 +115,7 @@ export const HardwareDiagnosticsModal: React.FC<HardwareDiagnosticsModalProps> =
                 <Cpu className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />
                 <span>CPU Logical Cores</span>
               </div>
-              <div className="text-2xl font-bold font-mono text-zinc-950 dark:text-zinc-100">
+              <div className="text-2xl font-bold font-mono text-zinc-950 dark:text-zinc-100 tabular-nums">
                 {metrics.cpuCores} Cores
               </div>
               <span className={`text-[10px] font-mono ${metrics.cpuCores <= 4 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
@@ -106,11 +128,11 @@ export const HardwareDiagnosticsModal: React.FC<HardwareDiagnosticsModalProps> =
                 <Monitor className="w-4 h-4 text-purple-700 dark:text-purple-400" />
                 <span>Display Canvas</span>
               </div>
-              <div className="text-lg font-bold font-mono text-zinc-950 dark:text-zinc-100 truncate">
-                {metrics.screenRes}
+              <div className="text-lg font-bold font-mono text-zinc-950 dark:text-zinc-100 truncate tabular-nums">
+                {metrics.physicalRes}
               </div>
-              <span className="text-[10px] font-mono text-zinc-600 dark:text-zinc-500">
-                Aspect ratio native
+              <span className="text-[10px] font-mono text-zinc-600 dark:text-zinc-400 block truncate">
+                CSS {metrics.screenRes} · {metrics.devicePixelRatio}x DPR
               </span>
             </div>
 
@@ -126,6 +148,68 @@ export const HardwareDiagnosticsModal: React.FC<HardwareDiagnosticsModalProps> =
                 {metrics.isLowSpec ? 'Legacy TV Profile' : 'Modern 4K Profile'}
               </span>
             </div>
+          </div>
+
+          {/* Secondary Telemetry Row: Refresh Rate, GPU Acceleration, Runtime */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  <span>Panel Refresh</span>
+                </div>
+                <div className="text-base font-bold font-mono tabular-nums mt-0.5">
+                  {metrics.fps} Hz
+                </div>
+              </div>
+              <span className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 shrink-0">
+                {metrics.fpsMeasured ? 'Live rAF' : 'Nominal'}
+              </span>
+            </div>
+
+            <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-800">
+              <div className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 flex items-center justify-between gap-1">
+                <span>GPU Renderer</span>
+                <span className={metrics.softwareGpu ? 'text-amber-700 dark:text-amber-400 font-bold' : 'text-emerald-700 dark:text-emerald-400 font-bold'}>
+                  {metrics.softwareGpu ? 'Software' : 'Hardware'}
+                </span>
+              </div>
+              <div className="text-xs font-mono font-semibold text-zinc-950 dark:text-zinc-100 mt-0.5 truncate" title={metrics.gpuRenderer || 'WebGL Unavailable'}>
+                {metrics.gpuRenderer || 'WebGL Disabled'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-800">
+              <div className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
+                Runtime & Network
+              </div>
+              <div className="text-xs font-mono font-semibold text-zinc-950 dark:text-zinc-100 mt-0.5 truncate">
+                {metrics.platformLabel}
+                {metrics.networkType ? ` · ${metrics.networkType.toUpperCase()}` : ''}
+              </div>
+            </div>
+          </div>
+
+          {/* Classification Decision Breakdown */}
+          <div className="p-3.5 rounded-xl bg-zinc-50 dark:bg-zinc-950/80 border border-zinc-300 dark:border-zinc-800 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+              {metrics.isLowSpec ? (
+                <ShieldAlert className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+              ) : (
+                <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              )}
+              <span>Auto-Classification Decision ({metrics.detectedProfile})</span>
+            </div>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs font-mono text-zinc-700 dark:text-zinc-300">
+              {metrics.classificationReasons.map((reason, idx) => (
+                <li key={idx} className="flex items-center gap-1.5">
+                  <span className={metrics.isLowSpec ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-400'}>
+                    •
+                  </span>
+                  <span>{reason}</span>
+                </li>
+              ))}
+            </ul>
           </div>
 
           {/* OLED / CRT Burn-In Screensaver Timeout Config */}
@@ -539,8 +623,14 @@ public void showGooglePlayReviewPopup() {
 
         {/* Footer */}
         <div className="border-t border-zinc-300 dark:border-zinc-800 pt-4 mt-4 flex items-center justify-between">
-          <div className="text-xs text-zinc-600 dark:text-zinc-500 font-mono">
-            Active Mode: <strong className="text-zinc-950 dark:text-zinc-200">{currentMode}</strong>
+          <div className="text-xs text-zinc-600 dark:text-zinc-400 font-mono">
+            Active Mode:{' '}
+            <strong className="text-zinc-950 dark:text-zinc-100">{currentMode}</strong>
+            {currentMode === 'AUTO' && (
+              <span className="ml-1.5 text-amber-700 dark:text-amber-400">
+                → {metrics.detectedProfile}
+              </span>
+            )}
           </div>
           <button
             onClick={() => {

@@ -6,12 +6,16 @@ interface SecurityShieldProps {
   showDetailsModal: boolean;
   onCloseDetailsModal: () => void;
   onOpenTerms: () => void;
+  privacyCurtainEnabled?: boolean;
+  watermarkEnabled?: boolean;
 }
 
 export const SecurityShield: React.FC<SecurityShieldProps> = ({
   showDetailsModal,
   onCloseDetailsModal,
   onOpenTerms,
+  privacyCurtainEnabled = false,
+  watermarkEnabled = true,
 }) => {
   const [isWindowBlurred, setIsWindowBlurred] = useState<boolean>(false);
   const [violationAlert, setViolationAlert] = useState<string | null>(null);
@@ -20,6 +24,11 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
 
   // 1. Recents / Background Window Blackout (Mirrors Android FLAG_SECURE recent apps preview masking)
   useEffect(() => {
+    if (!privacyCurtainEnabled) {
+      setIsWindowBlurred(false);
+      return;
+    }
+
     const handleVisibilityChange = () => {
       if (document.hidden) {
         setIsWindowBlurred(true);
@@ -45,7 +54,7 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('focus', handleWindowFocus);
     };
-  }, []);
+  }, [privacyCurtainEnabled]);
 
   // 2. Anti-Screenshot & Anti-Recording key traps (PrintScreen, shortcuts)
   useEffect(() => {
@@ -106,19 +115,22 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
       triggerViolation('PROTECTED FEED: Context menu and media extraction are disabled.');
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', (e) => {
+    const handleKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'PrintScreen') {
         e.preventDefault();
         triggerViolation('FLAG_SECURE: PrintScreen key release blocked.');
       }
-    });
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
     document.addEventListener('copy', handleCopy);
     document.addEventListener('cut', handleCopy);
     document.addEventListener('contextmenu', handleContextMenu);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
       document.removeEventListener('copy', handleCopy);
       document.removeEventListener('cut', handleCopy);
       document.removeEventListener('contextmenu', handleContextMenu);
@@ -139,23 +151,25 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
   return (
     <>
       {/* Dynamic Floating Forensic Security Watermark */}
-      <div
-        className="pointer-events-none fixed z-30 select-none transition-all duration-1000 ease-in-out opacity-20 hover:opacity-0 text-[10px] sm:text-xs font-mono tracking-widest text-white/50"
-        style={{
-          left: `${watermarkPos.x}%`,
-          top: `${watermarkPos.y}%`,
-          textShadow: '0 0 4px rgba(0,0,0,0.8)',
-        }}
-      >
-        <div className="flex items-center gap-1.5 bg-black/40 px-2 py-0.5 rounded border border-white/10 backdrop-blur-xs">
-          <Lock className="w-3 h-3 text-emerald-400" />
-          <span>NEWSRULE SECURE TV • {sessionId} • DO NOT RECORD</span>
+      {watermarkEnabled && (
+        <div
+          className="pointer-events-none fixed z-30 select-none transition-all duration-1000 ease-in-out opacity-20 hover:opacity-0 text-[10px] sm:text-xs font-mono tracking-widest text-white/50"
+          style={{
+            left: `${watermarkPos.x}%`,
+            top: `${watermarkPos.y}%`,
+            textShadow: '0 0 4px rgba(0,0,0,0.8)',
+          }}
+        >
+          <div className="flex items-center gap-1.5 bg-black/40 px-2 py-0.5 rounded border border-white/10 backdrop-blur-xs">
+            <Lock className="w-3 h-3 text-emerald-400" />
+            <span>NEWSRULE SECURE TV • {sessionId} • DO NOT RECORD</span>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* FLAG_SECURE Blackout Curtain (Triggered on Window Blur / Recents / Screenshot Attempt) */}
+      {/* FLAG_SECURE Blackout Curtain (Triggered on Window Blur when enabled / Screenshot Attempt) */}
       {isWindowBlurred && (
-        <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-zinc-950/98 backdrop-blur-2xl text-center p-6 text-white select-none animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[110] flex flex-col items-center justify-center bg-zinc-950/98 backdrop-blur-2xl text-center p-6 text-white select-none animate-in fade-in duration-200">
           <div className="w-16 h-16 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center mb-5 shadow-lg shadow-amber-500/10">
             <EyeOff className="w-8 h-8 text-amber-400 animate-pulse" />
           </div>
@@ -168,7 +182,14 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
           <p className="mt-3 max-w-lg text-sm sm:text-base text-zinc-400 leading-relaxed">
             Content is obscured while the window is inactive or screen capture is detected. Return focus to NewsRule TV to resume normal viewing.
           </p>
-          <div className="mt-6 flex items-center gap-3 text-xs text-zinc-500 font-mono">
+          <button
+            type="button"
+            onClick={() => setIsWindowBlurred(false)}
+            className="mt-5 px-4 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-mono font-bold transition-colors"
+          >
+            Resume Viewing
+          </button>
+          <div className="mt-4 flex items-center gap-3 text-xs text-zinc-500 font-mono">
             <span>Session: {sessionId}</span>
             <span>•</span>
             <span>Android TV Security Layer v2.4</span>

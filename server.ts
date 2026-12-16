@@ -7,6 +7,15 @@ import {
   getLocalizedNewsArticles,
   getLocalizedUiBundle,
 } from './serverTranslator';
+import {
+  MediaCommonsType,
+  StreamScoutCategory,
+  probeStreamSignal,
+  rewriteHlsManifest,
+  scoutLiveStreams,
+  searchMediaCommons,
+  validateSafePublicUrl,
+} from './serverMediaCommons';
 
 dotenv.config();
 
@@ -111,6 +120,140 @@ app.get('/api/weather/baku', async (req, res) => {
   }
 });
 
+/**
+ * MediaCommons Archive Search:
+ * Searches open Creative Commons & Public Domain video, audio, and photography.
+ */
+app.get('/api/mediacommons/search', async (req, res) => {
+  try {
+    const q = ((req.query.q as string) || 'Caspian Baku').trim();
+    const rawType = ((req.query.type as string) || 'all').toLowerCase();
+    const mediaType: MediaCommonsType =
+      rawType === 'image' || rawType === 'video' || rawType === 'audio' ? rawType : 'all';
+    const limit = parseInt((req.query.limit as string) || '18', 10) || 18;
+
+    const result = await searchMediaCommons(q, mediaType, limit);
+    return res.json({
+      success: true,
+      query: q,
+      mediaType,
+      source: result.source,
+      items: result.items,
+    });
+  } catch (error: unknown) {
+    console.error('MediaCommons search error:', error);
+    return res.status(500).json({
+      success: false,
+      items: [],
+      error: error instanceof Error ? error.message : 'MediaCommons search failed',
+    });
+  }
+});
+
+/**
+ * StreamScout TV Directory:
+ * Scouts curated open feeds + live global public HLS broadcasts.
+ */
+app.get('/api/streamscout/channels', async (req, res) => {
+  try {
+    const category = ((req.query.category as string) || 'All') as StreamScoutCategory;
+    const query = ((req.query.q as string) || '').trim();
+    const country = ((req.query.country as string) || '').trim();
+    const limit = parseInt((req.query.limit as string) || '48', 10) || 48;
+
+    const result = await scoutLiveStreams({ category, query, country, limit });
+    return res.json({
+      success: true,
+      channels: result.channels,
+      totalCatalogCount: result.totalCatalogCount,
+    });
+  } catch (error: unknown) {
+    console.error('StreamScout channels error:', error);
+    return res.status(500).json({
+      success: false,
+      channels: [],
+      totalCatalogCount: 0,
+      error: error instanceof Error ? error.message : 'StreamScout lookup failed',
+    });
+  }
+});
+
+/**
+ * StreamScout Signal Probe:
+ * Verifies real reachability, latency, HTTP status, and HLS ladder metadata.
+ */
+app.get('/api/streamscout/probe', async (req, res) => {
+  const target = ((req.query.url as string) || '').trim();
+  if (!target) {
+    return res.status(400).json({ success: false, error: 'Missing url query parameter' });
+  }
+  const probe = await probeStreamSignal(target);
+  return res.json({ success: true, probe });
+});
+
+/**
+ * StreamScout Safe HLS Relay:
+ * SSRF-guarded relay for public HLS manifests & media segments lacking browser CORS headers.
+ */
+app.get('/api/streamscout/relay', async (req, res) => {
+  const target = ((req.query.url as string) || '').trim();
+  if (!target) {
+    return res.status(400).send('Missing url');
+  }
+
+  try {
+    const safeUrl = await validateSafePublicUrl(target);
+    const upstream = await fetch(safeUrl.toString(), {
+      headers: {
+        'User-Agent': 'NewsRuleTV/2.0 (StreamScout Relay)',
+      },
+      signal: AbortSignal.timeout(9000),
+    });
+
+    if (!upstream.ok) {
+      return res.status(upstream.status).send(`Upstream returned ${upstream.status}`);
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'application/octet-stream';
+    const isManifest =
+      contentType.toLowerCase().includes('mpegurl') ||
+      safeUrl.pathname.toLowerCase().includes('.m3u8');
+
+    if (isManifest) {
+      const text = await upstream.text();
+      if (text.length > 2 * 1024 * 1024) {
+        return res.status(413).send('Playlist too large');
+      }
+      const rewritten = rewriteHlsManifest(
+        text,
+        upstream.url || safeUrl.toString(),
+        '/api/streamscout/relay?url='
+      );
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(rewritten);
+    }
+
+    const contentLength = parseInt(upstream.headers.get('content-length') || '0', 10);
+    if (contentLength > 15 * 1024 * 1024) {
+      return res.status(413).send('Segment exceeds relay cap');
+    }
+
+    const arrayBuf = await upstream.arrayBuffer();
+    if (arrayBuf.byteLength > 15 * 1024 * 1024) {
+      return res.status(413).send('Segment exceeds relay cap');
+    }
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=15');
+    return res.send(Buffer.from(arrayBuf));
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Relay failed';
+    const status = msg.includes('blocked') || msg.includes('Invalid') ? 400 : 502;
+    return res.status(status).send(msg);
+  }
+});
+
 // Full-stack Vite integration
 async function startServer() {
   const isProduction = process.env.NODE_ENV === 'production';
@@ -118,7 +261,7 @@ async function startServer() {
   if (!isProduction) {
     const { createServer } = await import('vite');
     const vite = await createServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);

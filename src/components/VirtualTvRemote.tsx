@@ -16,7 +16,11 @@ import {
   CloudSun,
   Globe,
   SunMoon,
-  MoonStar
+  MoonStar,
+  Sparkles,
+  Film,
+  Library,
+  Settings
 } from 'lucide-react';
 import { soundFx } from '../services/soundFx';
 import { AppLanguage, TOTAL_SUPPORTED_LANGUAGES } from '../services/i18n';
@@ -34,6 +38,12 @@ interface VirtualTvRemoteProps {
   onSelectWeather?: () => void;
   onToggleTheme?: () => void;
   onStartScreensaver?: () => void;
+  onStartAmbient?: () => void;
+  onOpenStreamScout?: () => void;
+  onOpenMediaCommons?: () => void;
+  onOpenSettings?: () => void;
+  soundFxEnabled?: boolean;
+  onToggleSoundFx?: (val: boolean) => void;
   isSpeaking: boolean;
   currentProfile: 'LEGACY_LITE' | 'MODERN_RICH';
   isTeletextOpen: boolean;
@@ -54,6 +64,12 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
   onSelectWeather,
   onToggleTheme,
   onStartScreensaver,
+  onStartAmbient,
+  onOpenStreamScout,
+  onOpenMediaCommons,
+  onOpenSettings,
+  soundFxEnabled,
+  onToggleSoundFx,
   isSpeaking,
   currentProfile,
   isTeletextOpen,
@@ -61,12 +77,18 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
   currentTheme = 'dark',
 }) => {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [localSoundEnabled, setLocalSoundEnabled] = useState<boolean>(() => soundFx.enabled);
+
+  const soundEnabled = soundFxEnabled ?? localSoundEnabled;
 
   const toggleSound = () => {
     const next = !soundEnabled;
-    setSoundEnabled(next);
-    soundFx.enabled = next;
+    setLocalSoundEnabled(next);
+    if (onToggleSoundFx) {
+      onToggleSoundFx(next);
+    } else {
+      soundFx.setEnabled(next);
+    }
     if (next) soundFx.playSelect();
   };
 
@@ -168,14 +190,14 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
             </button>
           </div>
 
-          {/* Quick Action Row 2: White Contrast Theme [C] & Burn-In Saver [B] */}
-          <div className="grid grid-cols-2 gap-1 mb-3">
+          {/* Quick Action Row 2: StreamScout [V], MediaCommons [M], Ambient [A], Theme [C], Burn-In [B] */}
+          <div className="grid grid-cols-3 gap-1 mb-1.5">
             <button
               onClick={() => {
                 soundFx.playToggleMode();
                 if (onToggleTheme) onToggleTheme();
               }}
-              className={`py-1.5 px-2 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-1 transition-colors ${
+              className={`py-1.5 px-1 rounded-lg text-[10px] font-bold border flex items-center justify-center gap-0.5 transition-colors ${
                 currentTheme === 'white-contrast'
                   ? 'bg-zinc-950 text-white border-zinc-950'
                   : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-zinc-700'
@@ -183,7 +205,19 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
               title="Toggle White Contrast / Dark Broadcast Theme [C]"
             >
               <SunMoon className="w-3 h-3 text-amber-400 shrink-0" />
-              <span>{currentTheme === 'white-contrast' ? 'Dark [C]' : 'White HC [C]'}</span>
+              <span>{currentTheme === 'white-contrast' ? 'Dark' : 'White'}</span>
+            </button>
+
+            <button
+              onClick={() => {
+                soundFx.playSelect();
+                if (onStartAmbient) onStartAmbient();
+              }}
+              className="py-1.5 px-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-semibold dark:text-zinc-200 dark:border-zinc-700 flex items-center justify-center gap-0.5 transition-colors"
+              title="Launch Ambient Mode [A]"
+            >
+              <Sparkles className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span>Amb [A]</span>
             </button>
 
             <button
@@ -191,11 +225,37 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
                 soundFx.playSelect();
                 if (onStartScreensaver) onStartScreensaver();
               }}
-              className="py-1.5 px-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-semibold dark:text-zinc-200 dark:border-zinc-700 flex items-center justify-center gap-1 transition-colors"
+              className="py-1.5 px-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-semibold dark:text-zinc-200 dark:border-zinc-700 flex items-center justify-center gap-0.5 transition-colors"
               title="Activate OLED Burn-In Screensaver [B]"
             >
               <MoonStar className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
-              <span>Burn-In [B]</span>
+              <span>Off [B]</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 mb-3">
+            <button
+              onClick={() => {
+                soundFx.playSelect();
+                if (onOpenStreamScout) onOpenStreamScout();
+              }}
+              className="py-1.5 px-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-bold dark:text-amber-300 dark:border-amber-500/30 flex items-center justify-center gap-1 transition-colors"
+              title="StreamScout TV Live Channels [V]"
+            >
+              <Film className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span>Scout [V]</span>
+            </button>
+
+            <button
+              onClick={() => {
+                soundFx.playSelect();
+                if (onOpenMediaCommons) onOpenMediaCommons();
+              }}
+              className="py-1.5 px-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-bold dark:text-cyan-300 dark:border-cyan-500/30 flex items-center justify-center gap-1 transition-colors"
+              title="MediaCommons Open Archive [M]"
+            >
+              <Library className="w-3 h-3 text-cyan-700 dark:text-cyan-400 shrink-0" />
+              <span>Commons [M]</span>
             </button>
           </div>
 
@@ -302,7 +362,7 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
             </button>
           </div>
 
-          {/* Terms & Legal Shortcut */}
+          {/* Terms, Security & Settings Shortcuts */}
           <div className="mt-2 pt-2 border-t border-zinc-300 dark:border-zinc-800/80 flex items-center justify-between text-[10px]">
             <button
               onClick={() => {
@@ -314,7 +374,18 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
               <FileText className="w-3 h-3" />
               <span>Terms & Security</span>
             </button>
-            <span className="text-zinc-600 dark:text-zinc-400">TV Remote</span>
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playSelect();
+                if (onOpenSettings) onOpenSettings();
+              }}
+              className="text-zinc-700 hover:text-zinc-950 dark:text-zinc-300 dark:hover:text-white flex items-center gap-1 font-semibold"
+              title="Open TV Settings [G]"
+            >
+              <Settings className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+              <span>Settings [G]</span>
+            </button>
           </div>
         </div>
       )}

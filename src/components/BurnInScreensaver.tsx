@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MoonStar, Tv } from 'lucide-react';
-import { NewsArticle } from '../types/news';
+import { NewsArticle, TimeFormat, TimeZoneSetting } from '../types/news';
 import { AppLanguage, getLanguageMeta, getTranslations } from '../services/i18n';
+import { formatClockTime, formatLocalizedDate } from '../services/timeUtils';
 
 interface BurnInScreensaverProps {
   isActive: boolean;
   onWake: () => void;
   articles: NewsArticle[];
   currentLanguage: AppLanguage;
+  timeFormat?: TimeFormat;
+  timeZone?: TimeZoneSetting;
 }
 
 export const BurnInScreensaver: React.FC<BurnInScreensaverProps> = ({
@@ -15,6 +18,8 @@ export const BurnInScreensaver: React.FC<BurnInScreensaverProps> = ({
   onWake,
   articles,
   currentLanguage,
+  timeFormat = '24h',
+  timeZone = 'auto',
 }) => {
   const [clockText, setClockText] = useState<string>('');
   const [dateText, setDateText] = useState<string>('');
@@ -34,26 +39,19 @@ export const BurnInScreensaver: React.FC<BurnInScreensaverProps> = ({
 
     const updateClock = () => {
       const now = new Date();
-      setClockText(
-        now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      setClockText(formatClockTime(now, timeFormat, timeZone, false));
+      setDateText(
+        formatLocalizedDate(
+          now,
+          currentLanguage,
+          {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+          },
+          timeZone
+        )
       );
-      try {
-        setDateText(
-          now.toLocaleDateString(currentLanguage, {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-          })
-        );
-      } catch {
-        setDateText(
-          now.toLocaleDateString(undefined, {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-          })
-        );
-      }
     };
 
     updateClock();
@@ -79,7 +77,7 @@ export const BurnInScreensaver: React.FC<BurnInScreensaverProps> = ({
       clearInterval(shiftInterval);
       clearInterval(headlineInterval);
     };
-  }, [isActive, articles.length]);
+  }, [isActive, articles.length, currentLanguage, timeFormat, timeZone]);
 
   useEffect(() => {
     if (!isActive) return;

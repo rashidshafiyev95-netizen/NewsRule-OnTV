@@ -20,7 +20,8 @@ function getAiClient(): GoogleGenAI | null {
   return cachedAiClient;
 }
 
-const GEMINI_TEXT_MODELS = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+const GEMINI_TEXT_MODELS = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const;
+const modelCooldownUntil = new Map<string, number>();
 
 const MYMEMORY_LANG_MAP: Record<string, string> = {
   zh: 'zh-CN',
@@ -301,6 +302,34 @@ export async function translateStrings(
   return processed.map((meta, i) => `${meta.prefix}${output[i]}${meta.suffix}`);
 }
 
+function parseErrorInfo(err: unknown): {
+  isQuota: boolean;
+  isAuthOrBadModel: boolean;
+  retryAfterMs: number;
+} {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const isQuota =
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.toLowerCase().includes('quota');
+  const isAuthOrBadModel =
+    msg.includes('403') ||
+    msg.includes('PERMISSION_DENIED') ||
+    msg.includes('API_KEY_INVALID') ||
+    msg.includes('404') ||
+    msg.includes('NOT_FOUND');
+
+  let retryAfterMs = 15 * 60 * 1000;
+  const retryMatch = msg.match(/"retryDelay"\s*:\s*"(\d+)s"/i);
+  if (retryMatch) {
+    const parsedSec = parseInt(retryMatch[1], 10);
+    if (!Number.isNaN(parsedSec) && parsedSec > 0) {
+      retryAfterMs = Math.min(Math.max(parsedSec * 1000, 60 * 1000), 60 * 60 * 1000);
+    }
+  }
+  return { isQuota, isAuthOrBadModel, retryAfterMs };
+}
+
 export async function generateWithGeminiJson<T>(
   systemInstruction: string,
   prompt: string
@@ -308,22 +337,46 @@ export async function generateWithGeminiJson<T>(
   const ai = getAiClient();
   if (!ai) return null;
 
+  const now = Date.now();
+
   for (const model of GEMINI_TEXT_MODELS) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          systemInstruction,
-          responseMimeType: 'application/json',
-        },
-      });
-      const rawText = response.text || '';
-      const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
-      if (!cleanJson) continue;
-      return JSON.parse(cleanJson) as T;
-    } catch (err) {
-      console.warn(`Gemini model ${model} fallback triggered:`, err instanceof Error ? err.message : err);
+    const cooldownEnds = modelCooldownUntil.get(model) || 0;
+    if (now < cooldownEnds) {
+      continue;
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+          },
+        });
+        const rawText = response.text || '';
+        const cleanJson = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
+        if (!cleanJson) break;
+        return JSON.parse(cleanJson) as T;
+      } catch (err) {
+        const { isQuota, isAuthOrBadModel, retryAfterMs } = parseErrorInfo(err);
+        if (isQuota || isAuthOrBadModel) {
+          modelCooldownUntil.set(model, Date.now() + retryAfterMs);
+          console.info(
+            `Gemini ${model} paused for ${Math.round(retryAfterMs / 60000)}m (${
+              isQuota ? 'quota limit reached' : 'model/key unavailable'
+            }); using fallback.`
+          );
+          break;
+        }
+        // Single short retry for transient network / 5xx errors
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        console.info(`Gemini ${model} transient failure; switching to fallback.`);
+      }
     }
   }
   return null;
@@ -332,7 +385,7 @@ export async function generateWithGeminiJson<T>(
 // =========================================================================
 // Server-side Caches & In-Flight Deduplication
 // =========================================================================
-const CACHE_TTL_MS = 15 * 60 * 1000;
+const CACHE_TTL_MS = 60 * 60 * 1000;
 const i18nCache = new Map<string, Translations>();
 const i18nInFlight = new Map<string, Promise<Translations>>();
 

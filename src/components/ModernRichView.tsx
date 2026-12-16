@@ -3,7 +3,7 @@ import {
   TrendingUp,
   ArrowRight
 } from 'lucide-react';
-import { NewsArticle, NewsCategory } from '../types/news';
+import { NewsArticle, NewsCategory, TemperatureUnit } from '../types/news';
 import { soundFx } from '../services/soundFx';
 import { WeatherDisplay } from './WeatherDisplay';
 import { AppLanguage, getTranslations, getLocalizedCategoryName } from '../services/i18n';
@@ -17,6 +17,7 @@ interface ModernRichViewProps {
   onSelectCategory: (cat: NewsCategory) => void;
   categories: NewsCategory[];
   language?: AppLanguage;
+  tempUnit?: TemperatureUnit;
 }
 
 export const ModernRichView: React.FC<ModernRichViewProps> = ({
@@ -28,6 +29,7 @@ export const ModernRichView: React.FC<ModernRichViewProps> = ({
   onSelectCategory,
   categories,
   language = 'en',
+  tempUnit = 'C',
 }) => {
   const t = getTranslations(language);
   const heroArticle = articles[0] || null;
@@ -67,6 +69,7 @@ export const ModernRichView: React.FC<ModernRichViewProps> = ({
       {activeCategory === 'Weather' ? (
         <WeatherDisplay
           currentLanguage={language}
+          tempUnit={tempUnit}
           onBackToNews={() => onSelectCategory('All')}
         />
       ) : (
@@ -86,13 +89,15 @@ export const ModernRichView: React.FC<ModernRichViewProps> = ({
               }`}
             >
               <div className="h-96 sm:h-[440px] w-full relative overflow-hidden bg-zinc-950">
-                <img
-                  src={heroArticle.imageUrl}
-                  alt={heroArticle.title}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 opacity-65"
-                  loading="eager"
-                  referrerPolicy="no-referrer"
-                />
+                {heroArticle.imageUrl && (
+                  <img
+                    src={heroArticle.imageUrl}
+                    alt={heroArticle.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 opacity-65"
+                    loading="eager"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
                 <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
                 <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/90 via-zinc-950/40 to-transparent" />
 
@@ -175,13 +180,15 @@ export const ModernRichView: React.FC<ModernRichViewProps> = ({
                       }`}
                     >
                       <div className="relative h-44 w-full overflow-hidden bg-zinc-950">
-                        <img
-                          src={article.imageUrl}
-                          alt={article.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-80 dark:opacity-75"
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                        />
+                        {article.imageUrl && (
+                          <img
+                            src={article.imageUrl}
+                            alt={article.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-80 dark:opacity-75"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
+                        )}
                         <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-transparent" />
 
                         <div className="absolute top-3 left-3 right-3 flex items-center justify-between text-[11px] font-mono text-white drop-shadow-md">

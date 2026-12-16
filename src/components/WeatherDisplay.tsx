@@ -16,11 +16,14 @@ import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
 import { speechAnchor } from '../services/speechAnchor';
 import { AppLanguage, getTranslations, getLanguageMeta } from '../services/i18n';
+import { TemperatureUnit } from '../types/news';
+import { formatTemperature } from '../services/timeUtils';
 
 interface WeatherDisplayProps {
   onBackToNews?: () => void;
   isCompact?: boolean;
   currentLanguage?: AppLanguage;
+  tempUnit?: TemperatureUnit;
 }
 
 const IMG_WEATHER_BAKU = '/src/assets/images/baku_caspian_boulevard_1794487961025.jpg';
@@ -29,6 +32,7 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
   onBackToNews,
   isCompact = false,
   currentLanguage = 'en',
+  tempUnit = 'C',
 }) => {
   const t = getTranslations(currentLanguage);
 
@@ -55,23 +59,22 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
     loadWeather();
   }, [loadWeather]);
 
+  useEffect(() => {
+    const unsub = speechAnchor.subscribe((speaking) => {
+      setIsSpeaking(speaking);
+    });
+    return unsub;
+  }, []);
+
+  const displayTemp = formatTemperature(weather.temp, tempUnit);
+
   const handleReadAloud = () => {
     soundFx.playSelect();
     if (isSpeaking) {
       speechAnchor.stop();
-      setIsSpeaking(false);
     } else {
-      setIsSpeaking(true);
-      const headline = `${t.weatherTitle}: ${weather.temp}°C, ${weather.condition}`;
-
+      const headline = `${t.weatherTitle}: ${displayTemp}, ${weather.condition}`;
       speechAnchor.speakArticle(headline, weather.summary, undefined, currentLanguage);
-
-      const checkInterval = setInterval(() => {
-        if (!speechAnchor.isSpeaking()) {
-          setIsSpeaking(false);
-          clearInterval(checkInterval);
-        }
-      }, 500);
     }
   };
 
@@ -80,7 +83,7 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
     return (
       <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900/90 border border-zinc-300 dark:border-zinc-800 text-xs font-mono">
         <CloudSun className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-        <span className="font-bold text-zinc-950 dark:text-white tabular-nums">{weather.temp}°C</span>
+        <span className="font-bold text-zinc-950 dark:text-white tabular-nums">{displayTemp}</span>
         <span className="text-zinc-600 dark:text-zinc-400 hidden xl:inline truncate max-w-[120px]">{weather.condition}</span>
       </div>
     );
@@ -156,7 +159,7 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
           <div>
             <div className="flex items-baseline gap-3">
               <span className="text-6xl sm:text-7xl font-bold font-display tracking-tight text-white tabular-nums leading-none">
-                {weather.temp}°
+                {displayTemp}
               </span>
               <span className="text-xl sm:text-2xl text-zinc-300 font-medium font-display">
                 {weather.condition}
@@ -218,17 +221,17 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
           <div className="grid grid-cols-3 gap-3 text-center font-mono">
             <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800">
               <div className="text-xs text-zinc-600 dark:text-zinc-400">{t.weatherToday}</div>
-              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1">18°C</div>
+              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">{formatTemperature(18, tempUnit)}</div>
               <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">Khazri 18 km/h</div>
             </div>
             <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800">
               <div className="text-xs text-zinc-600 dark:text-zinc-400">{t.weatherTomorrow}</div>
-              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1">21°C</div>
+              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">{formatTemperature(21, tempUnit)}</div>
               <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">Gilavar 12 km/h</div>
             </div>
             <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800">
               <div className="text-xs text-zinc-600 dark:text-zinc-400">{t.weatherSaturday}</div>
-              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1">19°C</div>
+              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">{formatTemperature(19, tempUnit)}</div>
               <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">ABŞERON 1016 hPa</div>
             </div>
           </div>

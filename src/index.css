@@ -105,3 +105,106 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   outline-offset: 2px;
   transform: scale(1.015);
 }
+
+@keyframes startupLineExpand {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes startupEmblemReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes startupSweepProgress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ambientKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.055) translate3d(-1.2%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.02) translate3d(1%, 0.6%, 0);
+  }
+}
+
+.animate-startup-line {
+  transform-origin: center;
+  animation: startupLineExpand 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-startup-reveal {
+  animation: startupEmblemReveal 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+.animate-startup-slate {
+  animation: startupEmblemReveal 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.26s both;
+}
+
+.animate-startup-sweep {
+  transform-origin: left;
+  animation: startupSweepProgress 3.6s cubic-bezier(0.25, 0.8, 0.25, 1) 0.15s forwards;
+}
+
+.animate-ambient-drift {
+  animation: ambientKenBurns 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-startup-line,
+  .animate-startup-reveal,
+  .animate-startup-slate,
+  .animate-startup-sweep,
+  .animate-ambient-drift,
+  .animate-marquee {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+html.large-tv-text {
+  font-size: 18px;
+}
+
+html.reduce-motion-ui .animate-startup-line,
+html.reduce-motion-ui .animate-startup-reveal,
+html.reduce-motion-ui .animate-startup-slate,
+html.reduce-motion-ui .animate-startup-sweep,
+html.reduce-motion-ui .animate-ambient-drift,
+html.reduce-motion-ui .animate-marquee {
+  animation: none !important;
+  transform: none !important;
+}
+
+html.reduce-motion-ui *,
+html.reduce-motion-ui *::before,
+html.reduce-motion-ui *::after {
+  transition-duration: 0.01ms !important;
+}
+
+

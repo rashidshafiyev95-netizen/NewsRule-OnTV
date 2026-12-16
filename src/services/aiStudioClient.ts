@@ -1,4 +1,12 @@
-import { NewsArticle, NewsCategory } from '../types/news';
+import {
+  MediaCommonsItem,
+  MediaCommonsType,
+  NewsArticle,
+  NewsCategory,
+  StreamProbeResult,
+  StreamScoutCategory,
+  StreamScoutChannel,
+} from '../types/news';
 import { getMockArticlesForLanguage } from '../data/mockNews';
 import {
   AppLanguage,
@@ -103,6 +111,11 @@ const WEATHER_FALLBACKS: Record<string, { temp: number; condition: string; summa
 };
 
 const pendingUiBundles = new Map<string, Promise<Translations>>();
+const pendingWeatherRequests = new Map<
+  string,
+  Promise<{ temp: number | string; condition: string; summary: string[] }>
+>();
+const pendingNewsRequests = new Map<string, Promise<NewsArticle[]>>();
 const clientArticlesCache = new Map<string, NewsArticle[]>();
 const clientWeatherCache = new Map<
   string,
@@ -110,6 +123,52 @@ const clientWeatherCache = new Map<
 >();
 
 const ARTICLES_STORAGE_PREFIX = 'newsrule_articles_v2_';
+const WEATHER_STORAGE_PREFIX = 'newsrule_weather_v1_';
+const WEATHER_STORAGE_TTL_MS = 30 * 60 * 1000;
+
+function loadCachedWeather(
+  lang: string
+): { temp: number | string; condition: string; summary: string[] } | null {
+  if (clientWeatherCache.has(lang)) {
+    return clientWeatherCache.get(lang) || null;
+  }
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${WEATHER_STORAGE_PREFIX}${lang}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      ts?: number;
+      data?: { temp: number | string; condition: string; summary: string[] };
+    };
+    if (
+      parsed?.data &&
+      typeof parsed.ts === 'number' &&
+      Date.now() - parsed.ts < WEATHER_STORAGE_TTL_MS
+    ) {
+      clientWeatherCache.set(lang, parsed.data);
+      return parsed.data;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function saveCachedWeather(
+  lang: string,
+  data: { temp: number | string; condition: string; summary: string[] }
+): void {
+  clientWeatherCache.set(lang, data);
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(
+      `${WEATHER_STORAGE_PREFIX}${lang}`,
+      JSON.stringify({ ts: Date.now(), data })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function loadCachedArticles(key: string): NewsArticle[] | null {
   if (clientArticlesCache.has(key)) {
@@ -188,76 +247,101 @@ export class AIStudioClient {
     }
   ): Promise<void> {
     const cacheKey = `${category}_${language}`;
+    const DEFAULT_IMAGE = '/src/assets/images/hero_global_energy_grid_1794487958839.jpg';
     const cached = loadCachedArticles(cacheKey);
     if (cached && cached.length > 0) {
-      callback.onSuccess(cached.map((a) => ({ ...a, imageUrl: isLegacy ? '' : a.imageUrl })));
+      callback.onSuccess(
+        cached.map((a) => ({
+          ...a,
+          imageUrl: isLegacy ? '' : a.imageUrl || DEFAULT_IMAGE,
+        }))
+      );
       return;
     }
 
     try {
-      const langMeta = getLanguageMeta(language);
-      const t = getTranslations(language);
-      const response = await fetch('/api/news/summarize', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          category,
-          isLegacy,
-          language,
-          languageName: langMeta.englishName,
-          nativeLabel: langMeta.nativeLabel,
-        }),
-      });
+      const existing = pendingNewsRequests.get(cacheKey);
+      let resolvedArticles: NewsArticle[];
+      if (existing) {
+        resolvedArticles = await existing;
+      } else {
+        const task = (async (): Promise<NewsArticle[]> => {
+          const langMeta = getLanguageMeta(language);
+          const t = getTranslations(language);
+          const response = await fetch('/api/news/summarize', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              category,
+              isLegacy,
+              language,
+              languageName: langMeta.englishName,
+              nativeLabel: langMeta.nativeLabel,
+            }),
+          });
 
-      if (!response.ok) {
-        throw new Error(`HTTP Error Code: ${response.status}`);
-      }
+          if (!response.ok) {
+            throw new Error(`HTTP Error Code: ${response.status}`);
+          }
 
-      const data = await response.json();
+          const data = await response.json();
 
-      if (data.fallback || !Array.isArray(data.articles) || data.articles.length === 0) {
-        const localizedPool = getMockArticlesForLanguage(language);
-        const fallbackList =
-          category === 'All'
-            ? localizedPool
-            : localizedPool.filter((a) => a.category === category);
-        callback.onSuccess(fallbackList.length > 0 ? fallbackList : localizedPool);
-        return;
-      }
+          if (data.fallback || !Array.isArray(data.articles) || data.articles.length === 0) {
+            const localizedPool = getMockArticlesForLanguage(language);
+            const fallbackList =
+              category === 'All'
+                ? localizedPool
+                : localizedPool.filter((a) => a.category === category);
+            return fallbackList.length > 0 ? fallbackList : localizedPool;
+          }
 
-      const mappedArticles: NewsArticle[] = data.articles.map(
-        (item: RawGeneratedArticle, idx: number) => {
-          const rawSummary = item.aiSummary || item.summary;
-          const summaries = Array.isArray(rawSummary)
-            ? rawSummary
-            : typeof rawSummary === 'string'
-            ? [rawSummary]
-            : [t.rulesBasedSummary];
+          const mappedArticles: NewsArticle[] = data.articles.map(
+            (item: RawGeneratedArticle, idx: number) => {
+              const rawSummary = item.aiSummary || item.summary;
+              const summaries = Array.isArray(rawSummary)
+                ? rawSummary
+                : typeof rawSummary === 'string'
+                ? [rawSummary]
+                : [t.rulesBasedSummary];
 
-          return {
-            id: item.id || `ai-${language}-${Date.now()}-${idx}`,
-            channelNumber: item.channelNumber || 100 + (idx + 1) * 11,
-            title: item.title || t.channelHeadlines,
-            category: item.category || (category === 'All' ? 'Breaking' : category),
-            aiSummary: summaries.slice(0, 3),
-            fullContent: item.fullContent || summaries.join('\n\n'),
-            source: item.source || `${t.appName}`,
-            timestamp: item.timestamp || t.liveBroadcast,
-            readTime: item.readTime || '3 min',
-            imageUrl: isLegacy
-              ? ''
-              : item.imageUrl || '/src/assets/images/hero_global_energy_grid_1794487958839.jpg',
-            isBreaking: typeof item.isBreaking === 'boolean' ? item.isBreaking : idx === 0,
-            priorityScore: item.priorityScore ?? 90 - idx * 5,
-            tags: Array.isArray(item.tags) ? item.tags : [category],
-          };
+              return {
+                id: item.id || `ai-${language}-${Date.now()}-${idx}`,
+                channelNumber: item.channelNumber || 100 + (idx + 1) * 11,
+                title: item.title || t.channelHeadlines,
+                category: item.category || (category === 'All' ? 'Breaking' : category),
+                aiSummary: summaries.slice(0, 3),
+                fullContent: item.fullContent || summaries.join('\n\n'),
+                source: item.source || `${t.appName}`,
+                timestamp: item.timestamp || t.liveBroadcast,
+                readTime: item.readTime || '3 min',
+                imageUrl: item.imageUrl || DEFAULT_IMAGE,
+                isBreaking: typeof item.isBreaking === 'boolean' ? item.isBreaking : idx === 0,
+                priorityScore: item.priorityScore ?? 90 - idx * 5,
+                tags: Array.isArray(item.tags) ? item.tags : [category],
+              };
+            }
+          );
+
+          saveCachedArticles(cacheKey, mappedArticles);
+          return mappedArticles;
+        })();
+
+        pendingNewsRequests.set(cacheKey, task);
+        try {
+          resolvedArticles = await task;
+        } finally {
+          pendingNewsRequests.delete(cacheKey);
         }
-      );
+      }
 
-      saveCachedArticles(cacheKey, mappedArticles);
-      callback.onSuccess(mappedArticles);
+      callback.onSuccess(
+        resolvedArticles.map((a) => ({
+          ...a,
+          imageUrl: isLegacy ? '' : a.imageUrl || DEFAULT_IMAGE,
+        }))
+      );
     } catch (err: unknown) {
       console.warn('AIStudioClient fetch error, using localized wire cache fallback:', err);
       const localizedPool = getMockArticlesForLanguage(language);
@@ -277,30 +361,110 @@ export class AIStudioClient {
     lang?: AppLanguage
   ): Promise<{ temp: number | string; condition: string; summary: string[] }> {
     const activeLang = lang || getInitialAppLanguage();
-    const cached = clientWeatherCache.get(activeLang);
+    const cached = loadCachedWeather(activeLang);
     if (cached) return cached;
+
+    const existing = pendingWeatherRequests.get(activeLang);
+    if (existing) return existing;
 
     const langMeta = getLanguageMeta(activeLang);
     const fallback = WEATHER_FALLBACKS[activeLang] || WEATHER_FALLBACKS.en;
 
+    const task = (async () => {
+      try {
+        const res = await fetch(
+          `/api/weather/baku?lang=${encodeURIComponent(activeLang)}&langName=${encodeURIComponent(
+            langMeta.englishName
+          )}&nativeLabel=${encodeURIComponent(langMeta.nativeLabel)}`
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const result = {
+          temp: data.temp ?? fallback.temp,
+          condition: data.condition || fallback.condition,
+          summary: Array.isArray(data.summary) ? data.summary : fallback.summary,
+        };
+        saveCachedWeather(activeLang, result);
+        return result;
+      } catch (err) {
+        console.warn('Weather fetch fallback:', err);
+        return fallback;
+      } finally {
+        pendingWeatherRequests.delete(activeLang);
+      }
+    })();
+
+    pendingWeatherRequests.set(activeLang, task);
+    return task;
+  }
+
+  /**
+   * Search open Creative Commons & Public Domain media via MediaCommons.
+   */
+  public static async fetchMediaCommons(
+    query: string,
+    mediaType: MediaCommonsType = 'all',
+    limit: number = 18
+  ): Promise<{ items: MediaCommonsItem[]; source: string }> {
     try {
-      const res = await fetch(
-        `/api/weather/baku?lang=${encodeURIComponent(activeLang)}&langName=${encodeURIComponent(
-          langMeta.englishName
-        )}&nativeLabel=${encodeURIComponent(langMeta.nativeLabel)}`
-      );
+      const params = new URLSearchParams({
+        q: query.trim() || 'Baku Caspian',
+        type: mediaType,
+        limit: String(limit),
+      });
+      const res = await fetch(`/api/mediacommons/search?${params.toString()}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      const result = {
-        temp: data.temp ?? fallback.temp,
-        condition: data.condition || fallback.condition,
-        summary: Array.isArray(data.summary) ? data.summary : fallback.summary,
+      return {
+        items: Array.isArray(data.items) ? data.items : [],
+        source: data.source || 'wikimedia',
       };
-      clientWeatherCache.set(activeLang, result);
-      return result;
     } catch (err) {
-      console.warn('Weather fetch fallback:', err);
-      return fallback;
+      console.warn('MediaCommons search error:', err);
+      return { items: [], source: 'fallback' };
+    }
+  }
+
+  /**
+   * Scout live public HLS & broadcast channels via StreamScout TV.
+   */
+  public static async fetchStreamScoutChannels(options: {
+    category?: StreamScoutCategory;
+    query?: string;
+    country?: string;
+    limit?: number;
+  }): Promise<{ channels: StreamScoutChannel[]; totalCatalogCount: number }> {
+    try {
+      const params = new URLSearchParams();
+      if (options.category) params.set('category', options.category);
+      if (options.query) params.set('q', options.query);
+      if (options.country) params.set('country', options.country);
+      if (options.limit) params.set('limit', String(options.limit));
+
+      const res = await fetch(`/api/streamscout/channels?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return {
+        channels: Array.isArray(data.channels) ? data.channels : [],
+        totalCatalogCount: typeof data.totalCatalogCount === 'number' ? data.totalCatalogCount : 0,
+      };
+    } catch (err) {
+      console.warn('StreamScout directory error:', err);
+      return { channels: [], totalCatalogCount: 0 };
+    }
+  }
+
+  /**
+   * Run a live StreamScout reachability & HLS manifest signal probe.
+   */
+  public static async probeStreamSignal(url: string): Promise<StreamProbeResult | null> {
+    try {
+      const res = await fetch(`/api/streamscout/probe?url=${encodeURIComponent(url.trim())}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.probe || null;
+    } catch {
+      return null;
     }
   }
 }

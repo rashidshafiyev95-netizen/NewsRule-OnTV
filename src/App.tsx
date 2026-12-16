@@ -13,22 +13,38 @@ import {
   CloudSun,
   Cpu,
   SunMoon,
-  MoonStar
+  MoonStar,
+  Sparkles,
+  Film,
+  Library,
+  Settings,
+  Lock,
+  ShieldAlert,
+  X
 } from 'lucide-react';
 import {
   DeviceProfile,
   ProfileOverride,
   HardwareMetrics,
+  MediaCommonsItem,
   NewsArticle,
-  NewsCategory
+  NewsCategory,
+  ParentalControlSettings,
+  RegionEdition,
+  TemperatureUnit,
+  TextScale,
+  TimeFormat,
+  TimeZoneSetting
 } from './types/news';
 import {
   detectHardwareSpecs,
   getManualProfileOverride,
+  measureRefreshRateFps,
   setManualProfileOverride
 } from './services/hardwareDetector';
 import { soundFx } from './services/soundFx';
 import { speechAnchor } from './services/speechAnchor';
+import { formatClockTime, getShortTimeZoneAbbr, isValidTimeZone } from './services/timeUtils';
 import { AIStudioClient } from './services/aiStudioClient';
 import { getMockArticlesForLanguage } from './data/mockNews';
 import {
@@ -52,6 +68,11 @@ import { TeletextView } from './components/TeletextView';
 import { LanguageSelectModal } from './components/LanguageSelectModal';
 import { GooglePlayReviewModal } from './components/GooglePlayReviewModal';
 import { BurnInScreensaver } from './components/BurnInScreensaver';
+import { StartupAnimation } from './components/StartupAnimation';
+import { AmbientMode } from './components/AmbientMode';
+import { StreamScoutView } from './components/StreamScoutView';
+import { MediaCommonsView } from './components/MediaCommonsView';
+import { SettingsModal } from './components/SettingsModal';
 
 const CATEGORIES: NewsCategory[] = [
   'All',
@@ -68,6 +89,7 @@ export default function App() {
   // 1. Hardware & Profile Engine
   const [profileMode, setProfileMode] = useState<ProfileOverride>(() => getManualProfileOverride());
   const [hardwareSpecs, setHardwareSpecs] = useState<HardwareMetrics>(() => detectHardwareSpecs());
+  const [isProbingHardware, setIsProbingHardware] = useState<boolean>(false);
 
   const activeProfile: DeviceProfile = useMemo(() => {
     if (profileMode === 'LEGACY') return 'LEGACY_LITE';
@@ -82,6 +104,7 @@ export default function App() {
   const [showTeletext, setShowTeletext] = useState<boolean>(false);
   const [showLanguageModal, setShowLanguageModal] = useState<boolean>(false);
   const [showPlayReviewModal, setShowPlayReviewModal] = useState<boolean>(false);
+  const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(() => getInitialAppLanguage());
   const [theme, setTheme] = useState<'dark' | 'white-contrast'>(() => {
     try {
@@ -100,7 +123,146 @@ export default function App() {
       return 60;
     }
   });
+  const [showTicker, setShowTicker] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_show_ticker') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [startupEnabled, setStartupEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_startup_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [startupCalmNoise, setStartupCalmNoise] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_startup_calm_noise') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [soundFxEnabled, setSoundFxEnabled] = useState<boolean>(() => soundFx.enabled);
+  const [voiceRate, setVoiceRate] = useState<number>(() => speechAnchor.getRate());
+  const [textScale, setTextScale] = useState<TextScale>(() => {
+    try {
+      return localStorage.getItem('newsrule_text_scale') === 'large' ? 'large' : 'standard';
+    } catch {
+      return 'standard';
+    }
+  });
+  const [reduceMotion, setReduceMotion] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_reduce_motion') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [watermarkEnabled, setWatermarkEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_watermark_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [privacyCurtainEnabled, setPrivacyCurtainEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_privacy_curtain') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [regionEdition, setRegionEdition] = useState<RegionEdition>(() => {
+    try {
+      const saved = localStorage.getItem('newsrule_region_edition') as RegionEdition | null;
+      const allowed: RegionEdition[] = [
+        'Global',
+        'Caucasus & Caspian',
+        'Europe',
+        'Americas',
+        'Asia-Pacific',
+        'Middle East',
+      ];
+      return saved && allowed.includes(saved) ? saved : 'Global';
+    } catch {
+      return 'Global';
+    }
+  });
+  const [timeFormat, setTimeFormat] = useState<TimeFormat>(() => {
+    try {
+      return localStorage.getItem('newsrule_time_format') === '12h' ? '12h' : '24h';
+    } catch {
+      return '24h';
+    }
+  });
+  const [timeZone, setTimeZone] = useState<TimeZoneSetting>(() => {
+    try {
+      const saved = localStorage.getItem('newsrule_time_zone');
+      return saved && isValidTimeZone(saved) ? saved : 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+  const [tempUnit, setTempUnit] = useState<TemperatureUnit>(() => {
+    try {
+      const saved = localStorage.getItem('newsrule_temp_unit');
+      return saved === 'F' || saved === 'K' ? saved : 'C';
+    } catch {
+      return 'C';
+    }
+  });
+  const [parentalControls, setParentalControls] = useState<ParentalControlSettings>(() => {
+    try {
+      const raw = localStorage.getItem('newsrule_parental_controls');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          enabled: Boolean(parsed.enabled),
+          pin: typeof parsed.pin === 'string' ? parsed.pin : '',
+          hideBreaking: Boolean(parsed.hideBreaking),
+          lockStreamScout: Boolean(parsed.lockStreamScout),
+          lockMediaCommons: Boolean(parsed.lockMediaCommons),
+        };
+      }
+    } catch {
+      // Storage ignore
+    }
+    return {
+      enabled: false,
+      pin: '',
+      hideBreaking: false,
+      lockStreamScout: false,
+      lockMediaCommons: false,
+    };
+  });
+  const [pendingLockedTarget, setPendingLockedTarget] = useState<'streamscout' | 'mediacommons' | null>(null);
+  const [pinPromptInput, setPinPromptInput] = useState<string>('');
+  const [pinPromptError, setPinPromptError] = useState<string | null>(null);
+  const [showStartup, setShowStartup] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_startup_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [isAmbientMode, setIsAmbientMode] = useState<boolean>(false);
+  const [showStreamScout, setShowStreamScout] = useState<boolean>(false);
+  const [showMediaCommons, setShowMediaCommons] = useState<boolean>(false);
   const [isScreensaverActive, setIsScreensaverActive] = useState<boolean>(false);
+  const [pinnedAmbientMedia, setPinnedAmbientMedia] = useState<MediaCommonsItem[]>(() => {
+    try {
+      const raw = localStorage.getItem('newsrule_ambient_pins_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Storage ignore
+    }
+    return [];
+  });
   const [articlesReadCount, setArticlesReadCount] = useState<number>(0);
   const [termsAccepted, setTermsAccepted] = useState<boolean>(() => {
     try {
@@ -129,7 +291,7 @@ export default function App() {
   const [newsByCat, setNewsByCat] = useState<Record<string, NewsArticle[]>>({});
   const [isFetchingAi, setIsFetchingAi] = useState<boolean>(false);
 
-  // Sync Dark / White Contrast class on <html>
+  // Sync Dark / White Contrast, Text Scale, and Reduce Motion classes on <html>
   useEffect(() => {
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
@@ -142,6 +304,14 @@ export default function App() {
       // Storage ignore
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('large-tv-text', textScale === 'large');
+  }, [textScale]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('reduce-motion-ui', reduceMotion);
+  }, [reduceMotion]);
 
   const handleToggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'white-contrast' : 'dark'));
@@ -156,9 +326,234 @@ export default function App() {
     }
   }, []);
 
-  // Burn-in screensaver idle monitor
+  const handlePinAmbientMedia = useCallback((item: MediaCommonsItem) => {
+    setPinnedAmbientMedia((prev) => {
+      const exists = prev.some((p) => p.id === item.id);
+      const next = exists ? prev.filter((p) => p.id !== item.id) : [item, ...prev].slice(0, 10);
+      try {
+        localStorage.setItem('newsrule_ambient_pins_v1', JSON.stringify(next));
+      } catch {
+        // Storage ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleTicker = useCallback((val: boolean) => {
+    setShowTicker(val);
+    try {
+      localStorage.setItem('newsrule_show_ticker', String(val));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleToggleStartupEnabled = useCallback((val: boolean) => {
+    setStartupEnabled(val);
+    try {
+      localStorage.setItem('newsrule_startup_enabled', String(val));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleToggleStartupCalmNoise = useCallback((val: boolean) => {
+    setStartupCalmNoise(val);
+    try {
+      localStorage.setItem('newsrule_startup_calm_noise', String(val));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleToggleSoundFx = useCallback((val: boolean) => {
+    setSoundFxEnabled(val);
+    soundFx.setEnabled(val);
+  }, []);
+
+  const handleChangeVoiceRate = useCallback((rate: number) => {
+    setVoiceRate(rate);
+    speechAnchor.setRate(rate);
+  }, []);
+
+  const handleClearPinnedAmbient = useCallback(() => {
+    setPinnedAmbientMedia([]);
+    try {
+      localStorage.removeItem('newsrule_ambient_pins_v1');
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleChangeTextScale = useCallback((scale: TextScale) => {
+    setTextScale(scale);
+    try {
+      localStorage.setItem('newsrule_text_scale', scale);
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleToggleReduceMotion = useCallback((val: boolean) => {
+    setReduceMotion(val);
+    try {
+      localStorage.setItem('newsrule_reduce_motion', String(val));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleToggleWatermark = useCallback((val: boolean) => {
+    setWatermarkEnabled(val);
+    try {
+      localStorage.setItem('newsrule_watermark_enabled', String(val));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleTogglePrivacyCurtain = useCallback((val: boolean) => {
+    setPrivacyCurtainEnabled(val);
+    try {
+      localStorage.setItem('newsrule_privacy_curtain', String(val));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleChangeRegionEdition = useCallback((region: RegionEdition) => {
+    setRegionEdition(region);
+    try {
+      localStorage.setItem('newsrule_region_edition', region);
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleChangeTimeFormat = useCallback((fmt: TimeFormat) => {
+    setTimeFormat(fmt);
+    try {
+      localStorage.setItem('newsrule_time_format', fmt);
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleChangeTimeZone = useCallback((tz: TimeZoneSetting) => {
+    const safeTz = isValidTimeZone(tz) ? tz : 'auto';
+    setTimeZone(safeTz);
+    try {
+      localStorage.setItem('newsrule_time_zone', safeTz);
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleChangeTempUnit = useCallback((unit: TemperatureUnit) => {
+    setTempUnit(unit);
+    try {
+      localStorage.setItem('newsrule_temp_unit', unit);
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleChangeParentalControls = useCallback((next: ParentalControlSettings) => {
+    setParentalControls(next);
+    try {
+      localStorage.setItem('newsrule_parental_controls', JSON.stringify(next));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
+  const handleClearOfflineCache = useCallback(() => {
+    let removed = 0;
+    try {
+      const keysToDelete: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (
+          key &&
+          (key.startsWith('newsrule_articles_v') ||
+            key.startsWith('newsrule_i18n_v') ||
+            key.startsWith('newsrule_weather_v'))
+        ) {
+          keysToDelete.push(key);
+        }
+      }
+      keysToDelete.forEach((k) => {
+        localStorage.removeItem(k);
+        removed += 1;
+      });
+      setNewsByCat({});
+    } catch {
+      // Storage ignore
+    }
+    return removed;
+  }, []);
+
+  const handleResetDefaults = useCallback(() => {
+    setTheme('dark');
+    setProfileMode('AUTO');
+    setManualProfileOverride('AUTO');
+    handleToggleTicker(true);
+    handleToggleStartupEnabled(true);
+    handleToggleStartupCalmNoise(true);
+    handleChangeScreensaverTimeout(60);
+    handleToggleSoundFx(true);
+    handleChangeVoiceRate(1.0);
+    handleClearPinnedAmbient();
+    handleChangeTextScale('standard');
+    handleToggleReduceMotion(false);
+    handleToggleWatermark(true);
+    handleTogglePrivacyCurtain(false);
+    handleChangeRegionEdition('Global');
+    handleChangeTimeFormat('24h');
+    handleChangeTimeZone('auto');
+    handleChangeTempUnit('C');
+    handleChangeParentalControls({
+      enabled: false,
+      pin: '',
+      hideBreaking: false,
+      lockStreamScout: false,
+      lockMediaCommons: false,
+    });
+    speechAnchor.stop();
+    soundFx.stopStartupAmbience();
+  }, [
+    handleToggleTicker,
+    handleToggleStartupEnabled,
+    handleToggleStartupCalmNoise,
+    handleChangeScreensaverTimeout,
+    handleToggleSoundFx,
+    handleChangeVoiceRate,
+    handleClearPinnedAmbient,
+    handleChangeTextScale,
+    handleToggleReduceMotion,
+    handleToggleWatermark,
+    handleTogglePrivacyCurtain,
+    handleChangeRegionEdition,
+    handleChangeTimeFormat,
+    handleChangeTimeZone,
+    handleChangeTempUnit,
+    handleChangeParentalControls,
+  ]);
+
+  // Burn-in screensaver idle monitor (paused during Startup, Ambient Mode, StreamScout, MediaCommons, or Settings)
   useEffect(() => {
-    if (screensaverTimeoutSec <= 0 || isScreensaverActive) return;
+    if (
+      screensaverTimeoutSec <= 0 ||
+      isScreensaverActive ||
+      isAmbientMode ||
+      showStartup ||
+      showStreamScout ||
+      showMediaCommons ||
+      showSettingsModal ||
+      Boolean(pendingLockedTarget)
+    ) {
+      return;
+    }
 
     let timer: ReturnType<typeof setTimeout>;
     const resetIdleTimer = () => {
@@ -176,7 +571,16 @@ export default function App() {
       clearTimeout(timer);
       events.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
     };
-  }, [screensaverTimeoutSec, isScreensaverActive]);
+  }, [
+    screensaverTimeoutSec,
+    isScreensaverActive,
+    isAmbientMode,
+    showStartup,
+    showStreamScout,
+    showMediaCommons,
+    showSettingsModal,
+    pendingLockedTarget,
+  ]);
 
   // Subscribe to dynamic UI translation pack updates across all 102 languages
   useEffect(() => {
@@ -205,6 +609,10 @@ export default function App() {
   // Fetch summarized news via AIStudioClient
   const fetchCategoryNews = useCallback(
     (cat: NewsCategory, legacyMode: boolean, lang?: AppLanguage) => {
+      if (cat === 'Weather') {
+        setIsFetchingAi(false);
+        return;
+      }
       const activeLang = lang || currentLanguage;
       setIsFetchingAi(true);
       AIStudioClient.fetchSummarizedNews(cat, legacyMode, activeLang, {
@@ -224,29 +632,61 @@ export default function App() {
     fetchCategoryNews(activeCategory, activeProfile === 'LEGACY_LITE', currentLanguage);
   }, [activeCategory, activeProfile, currentLanguage, fetchCategoryNews]);
 
+  const kidSafeHideBreaking = parentalControls.enabled && parentalControls.hideBreaking;
+
+  const visibleCategories = useMemo(
+    () => (kidSafeHideBreaking ? CATEGORIES.filter((c) => c !== 'Breaking') : CATEGORIES),
+    [kidSafeHideBreaking]
+  );
+
+  useEffect(() => {
+    if (kidSafeHideBreaking && activeCategory === 'Breaking') {
+      setActiveCategory('All');
+      setFocusedIndex(0);
+    }
+  }, [kidSafeHideBreaking, activeCategory]);
+
   // Live filtered articles
   const filteredArticles = useMemo(() => {
     const cacheKey = `${activeCategory}_${currentLanguage}`;
     const fromAi = newsByCat[cacheKey];
-    if (fromAi && fromAi.length > 0) return fromAi;
-    const localizedPool = getMockArticlesForLanguage(currentLanguage);
-    if (activeCategory === 'All') return localizedPool;
-    const filtered = localizedPool.filter((a) => a.category === activeCategory);
-    return filtered.length > 0 ? filtered : localizedPool;
-  }, [activeCategory, currentLanguage, newsByCat]);
+    let list: NewsArticle[];
+    if (fromAi && fromAi.length > 0) {
+      list = fromAi;
+    } else {
+      const localizedPool = getMockArticlesForLanguage(currentLanguage);
+      if (activeCategory === 'All') {
+        list = localizedPool;
+      } else {
+        const filtered = localizedPool.filter((a) => a.category === activeCategory);
+        list = filtered.length > 0 ? filtered : localizedPool;
+      }
+    }
+
+    if (kidSafeHideBreaking) {
+      const safeList = list.filter((a) => !a.isBreaking && a.category !== 'Breaking');
+      return safeList;
+    }
+    return list;
+  }, [activeCategory, currentLanguage, newsByCat, kidSafeHideBreaking]);
+
+  useEffect(() => {
+    setFocusedIndex((prev) => {
+      if (filteredArticles.length === 0) return 0;
+      return prev >= filteredArticles.length ? filteredArticles.length - 1 : prev;
+    });
+  }, [filteredArticles.length]);
 
   // Clock update for TV broadcast header
   useEffect(() => {
     const updateTime = () => {
       const now = new Date();
-      setCurrentTime(
-        now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-      );
+      setCurrentTime(formatClockTime(now, timeFormat, timeZone, true));
     };
     updateTime();
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
-  }, []);
+  }, [timeFormat, timeZone]);
 
   // Listen to speech anchor status changes
   useEffect(() => {
@@ -286,10 +726,27 @@ export default function App() {
     setManualProfileOverride(mode);
   };
 
-  const handleRefreshHardware = () => {
+  const handleRefreshHardware = useCallback(async () => {
+    setIsProbingHardware(true);
     const fresh = detectHardwareSpecs();
     setHardwareSpecs(fresh);
-  };
+    const fps = await measureRefreshRateFps(320);
+    setHardwareSpecs((prev) => ({ ...prev, fps, fpsMeasured: true }));
+    setIsProbingHardware(false);
+  }, []);
+
+  // Measure real display refresh rate once after mount so FPS telemetry is live
+  useEffect(() => {
+    let active = true;
+    measureRefreshRateFps(320).then((fps) => {
+      if (active) {
+        setHardwareSpecs((prev) => ({ ...prev, fps, fpsMeasured: true }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleAcceptTerms = () => {
     setTermsAccepted(true);
@@ -300,22 +757,88 @@ export default function App() {
     }
   };
 
+  const handleCompleteStartup = useCallback(() => {
+    setShowStartup(false);
+  }, []);
+
   // Toggle Voice Anchor Read Aloud
-  const handleToggleSpeech = useCallback(() => {
-    if (isSpeaking) {
-      speechAnchor.stop();
-    } else {
-      const targetArticle = activeArticle || filteredArticles[focusedIndex] || filteredArticles[0];
-      if (targetArticle) {
-        speechAnchor.speakArticle(
-          targetArticle.title,
-          targetArticle.aiSummary,
-          targetArticle.fullContent,
-          currentLanguage
-        );
+  const handleToggleSpeech = useCallback(
+    (overrideArticle?: NewsArticle) => {
+      if (isSpeaking) {
+        speechAnchor.stop();
+      } else {
+        const targetArticle =
+          overrideArticle || activeArticle || filteredArticles[focusedIndex] || filteredArticles[0];
+        if (targetArticle) {
+          speechAnchor.speakArticle(
+            targetArticle.title,
+            targetArticle.aiSummary,
+            targetArticle.fullContent,
+            currentLanguage
+          );
+        }
       }
+    },
+    [isSpeaking, activeArticle, filteredArticles, focusedIndex, currentLanguage]
+  );
+
+  const openStreamScoutWithGate = useCallback(() => {
+    if (showStreamScout) {
+      setShowStreamScout(false);
+      return;
     }
-  }, [isSpeaking, activeArticle, filteredArticles, focusedIndex, currentLanguage]);
+    if (parentalControls.enabled && parentalControls.lockStreamScout) {
+      setShowMediaCommons(false);
+      setPinPromptInput('');
+      setPinPromptError(null);
+      setPendingLockedTarget('streamscout');
+      return;
+    }
+    setShowMediaCommons(false);
+    setShowStreamScout(true);
+  }, [showStreamScout, parentalControls.enabled, parentalControls.lockStreamScout]);
+
+  const openMediaCommonsWithGate = useCallback(() => {
+    if (showMediaCommons) {
+      setShowMediaCommons(false);
+      return;
+    }
+    if (parentalControls.enabled && parentalControls.lockMediaCommons) {
+      setShowStreamScout(false);
+      setPinPromptInput('');
+      setPinPromptError(null);
+      setPendingLockedTarget('mediacommons');
+      return;
+    }
+    setShowStreamScout(false);
+    setShowMediaCommons(true);
+  }, [showMediaCommons, parentalControls.enabled, parentalControls.lockMediaCommons]);
+
+  const handleSubmitPinGate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parentalControls.pin) {
+      setPinPromptError('Locked in Kid-Safe mode. Disable lock inside Settings [G].');
+      return;
+    }
+    if (pinPromptInput === parentalControls.pin) {
+      soundFx.playSelect();
+      const target = pendingLockedTarget;
+      setPendingLockedTarget(null);
+      setPinPromptInput('');
+      setPinPromptError(null);
+      if (target === 'streamscout') {
+        setShowMediaCommons(false);
+        setShowStreamScout(true);
+      } else if (target === 'mediacommons') {
+        setShowStreamScout(false);
+        setShowMediaCommons(true);
+      }
+    } else {
+      soundFx.playBack();
+      setPinPromptError('Incorrect 4-digit PIN.');
+      setPinPromptInput('');
+    }
+  };
 
   // TV D-Pad Navigation Handler
   const handleNavigate = useCallback(
@@ -329,9 +852,9 @@ export default function App() {
           setFocusZone('content');
         } else if (direction === 'up') {
           if (focusZone === 'menu') {
-            const catIdx = CATEGORIES.indexOf(activeCategory);
+            const catIdx = visibleCategories.indexOf(activeCategory);
             if (catIdx > 0) {
-              setActiveCategory(CATEGORIES[catIdx - 1]);
+              setActiveCategory(visibleCategories[catIdx - 1]);
               setFocusedIndex(0);
             }
           } else {
@@ -339,9 +862,9 @@ export default function App() {
           }
         } else if (direction === 'down') {
           if (focusZone === 'menu') {
-            const catIdx = CATEGORIES.indexOf(activeCategory);
-            if (catIdx < CATEGORIES.length - 1) {
-              setActiveCategory(CATEGORIES[catIdx + 1]);
+            const catIdx = visibleCategories.indexOf(activeCategory);
+            if (catIdx < visibleCategories.length - 1) {
+              setActiveCategory(visibleCategories[catIdx + 1]);
               setFocusedIndex(0);
             }
           } else {
@@ -357,24 +880,34 @@ export default function App() {
       } else if (direction === 'up') {
         setFocusedIndex((prev) => (prev > 0 ? prev - 1 : 0));
       } else if (direction === 'right') {
-        const catIdx = CATEGORIES.indexOf(activeCategory);
-        if (catIdx < CATEGORIES.length - 1) {
-          setActiveCategory(CATEGORIES[catIdx + 1]);
+        const catIdx = visibleCategories.indexOf(activeCategory);
+        if (catIdx < visibleCategories.length - 1) {
+          setActiveCategory(visibleCategories[catIdx + 1]);
           setFocusedIndex(0);
         }
       } else if (direction === 'left') {
-        const catIdx = CATEGORIES.indexOf(activeCategory);
+        const catIdx = visibleCategories.indexOf(activeCategory);
         if (catIdx > 0) {
-          setActiveCategory(CATEGORIES[catIdx - 1]);
+          setActiveCategory(visibleCategories[catIdx - 1]);
           setFocusedIndex(0);
         }
       }
     },
-    [activeArticle, activeProfile, focusZone, activeCategory, filteredArticles.length]
+    [activeArticle, activeProfile, focusZone, activeCategory, visibleCategories, filteredArticles.length]
   );
 
   const handleSelectCurrent = useCallback(() => {
-    if (showTermsModal || showDiagnosticsModal || showSecurityModal || showLanguageModal || showPlayReviewModal) return;
+    if (
+      showSettingsModal ||
+      showTermsModal ||
+      showDiagnosticsModal ||
+      showSecurityModal ||
+      showLanguageModal ||
+      showPlayReviewModal ||
+      Boolean(pendingLockedTarget)
+    ) {
+      return;
+    }
     if (activeArticle) return;
 
     if (activeProfile === 'LEGACY_LITE' && focusZone === 'menu') {
@@ -395,11 +928,32 @@ export default function App() {
         return next;
       });
     }
-  }, [showTermsModal, showDiagnosticsModal, showSecurityModal, showLanguageModal, showPlayReviewModal, activeArticle, activeProfile, focusZone, filteredArticles, focusedIndex]);
+  }, [
+    showSettingsModal,
+    showTermsModal,
+    showDiagnosticsModal,
+    showSecurityModal,
+    showLanguageModal,
+    showPlayReviewModal,
+    pendingLockedTarget,
+    activeArticle,
+    activeProfile,
+    focusZone,
+    filteredArticles,
+    focusedIndex,
+  ]);
 
   const handleBack = useCallback(() => {
+    if (pendingLockedTarget) {
+      setPendingLockedTarget(null);
+      return;
+    }
     if (activeArticle) {
       setActiveArticle(null);
+      return;
+    }
+    if (showSettingsModal) {
+      setShowSettingsModal(false);
       return;
     }
     if (showLanguageModal) {
@@ -434,13 +988,43 @@ export default function App() {
       setActiveCategory('All');
       setFocusedIndex(0);
     }
-  }, [activeArticle, showLanguageModal, showPlayReviewModal, showTeletext, showTermsModal, showDiagnosticsModal, showSecurityModal, activeProfile, focusZone, activeCategory]);
+  }, [
+    pendingLockedTarget,
+    activeArticle,
+    showSettingsModal,
+    showLanguageModal,
+    showPlayReviewModal,
+    showTeletext,
+    showTermsModal,
+    showDiagnosticsModal,
+    showSecurityModal,
+    activeProfile,
+    focusZone,
+    activeCategory,
+  ]);
 
   // Global TV Remote Keyboard Listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isScreensaverActive) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (
+        showStartup ||
+        isScreensaverActive ||
+        isAmbientMode ||
+        showStreamScout ||
+        showMediaCommons ||
+        showSettingsModal ||
+        showTeletext
+      ) {
+        return;
+      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        if (e.key === 'Escape' && pendingLockedTarget) {
+          e.preventDefault();
+          soundFx.playBack();
+          setPendingLockedTarget(null);
+        }
+        return;
+      }
 
       // Let LanguageSelectModal handle 1-9, D-Pad, Enter, and Esc/Backspace exclusively while open
       if (showLanguageModal) {
@@ -448,6 +1032,31 @@ export default function App() {
           e.preventDefault();
           soundFx.playBack();
           setShowLanguageModal(false);
+        }
+        return;
+      }
+
+      // Isolate modal dialogs so background D-pad and mode hotkeys cannot trigger underneath
+      if (
+        Boolean(pendingLockedTarget) ||
+        Boolean(activeArticle) ||
+        showTermsModal ||
+        showDiagnosticsModal ||
+        showSecurityModal ||
+        showPlayReviewModal
+      ) {
+        if (e.key === 'Escape' || e.key === 'Backspace') {
+          e.preventDefault();
+          soundFx.playBack();
+          handleBack();
+        } else if (showTermsModal && (e.key === 's' || e.key === 'S')) {
+          e.preventDefault();
+          soundFx.playBack();
+          setShowTermsModal(false);
+        } else if (Boolean(activeArticle) && (e.key === 'p' || e.key === 'P')) {
+          e.preventDefault();
+          soundFx.playSelect();
+          handleToggleSpeech();
         }
         return;
       }
@@ -502,6 +1111,24 @@ export default function App() {
           soundFx.playSelect();
           setIsScreensaverActive(true);
           break;
+        case 'a':
+        case 'A':
+          e.preventDefault();
+          soundFx.playSelect();
+          setIsAmbientMode((prev) => !prev);
+          break;
+        case 'v':
+        case 'V':
+          e.preventDefault();
+          soundFx.playSelect();
+          openStreamScoutWithGate();
+          break;
+        case 'm':
+        case 'M':
+          e.preventDefault();
+          soundFx.playSelect();
+          openMediaCommonsWithGate();
+          break;
         case 'w':
         case 'W':
           e.preventDefault();
@@ -534,6 +1161,12 @@ export default function App() {
           soundFx.playSelect();
           setShowLanguageModal((prev) => !prev);
           break;
+        case 'g':
+        case 'G':
+          e.preventDefault();
+          soundFx.playSelect();
+          setShowSettingsModal((prev) => !prev);
+          break;
         default:
           break;
       }
@@ -541,7 +1174,30 @@ export default function App() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isScreensaverActive, showLanguageModal, handleNavigate, handleSelectCurrent, handleBack, handleToggleProfile, handleToggleTheme, handleToggleSpeech]);
+  }, [
+    showStartup,
+    isScreensaverActive,
+    isAmbientMode,
+    showStreamScout,
+    showMediaCommons,
+    showSettingsModal,
+    showTeletext,
+    showLanguageModal,
+    pendingLockedTarget,
+    activeArticle,
+    showTermsModal,
+    showDiagnosticsModal,
+    showSecurityModal,
+    showPlayReviewModal,
+    handleNavigate,
+    handleSelectCurrent,
+    handleBack,
+    handleToggleProfile,
+    handleToggleTheme,
+    handleToggleSpeech,
+    openStreamScoutWithGate,
+    openMediaCommonsWithGate,
+  ]);
 
   const isLegacy = activeProfile === 'LEGACY_LITE';
 
@@ -553,12 +1209,69 @@ export default function App() {
           : 'bg-white dark:bg-[#08080a] font-sans'
       }`}
     >
+      {/* Broadcast Startup Intro Animation */}
+      <StartupAnimation
+        isOpen={showStartup}
+        onComplete={handleCompleteStartup}
+        language={currentLanguage}
+        profile={activeProfile}
+        profileOverride={profileMode}
+        hardwareSpecs={hardwareSpecs}
+        theme={theme}
+        articles={filteredArticles}
+        screensaverTimeoutSec={screensaverTimeoutSec}
+        onSelectLeadArticle={(article) => setActiveArticle(article)}
+        defaultAudioEnabled={startupCalmNoise}
+        timeFormat={timeFormat}
+        timeZone={timeZone}
+        tempUnit={tempUnit}
+        regionEdition={regionEdition}
+      />
+
+      {/* Serene Full-Bleed TV Ambient Mode */}
+      <AmbientMode
+        isOpen={isAmbientMode}
+        onClose={() => setIsAmbientMode(false)}
+        articles={filteredArticles}
+        onSelectArticle={(article) => setActiveArticle(article)}
+        currentLanguage={currentLanguage}
+        isSpeaking={isSpeaking}
+        onToggleSpeech={(article) => handleToggleSpeech(article)}
+        pinnedScenes={pinnedAmbientMedia.map((m) => ({
+          src: m.thumbUrl || m.url,
+          caption: `${m.title} · ${m.author}`,
+        }))}
+        timeFormat={timeFormat}
+        timeZone={timeZone}
+        tempUnit={tempUnit}
+      />
+
+      {/* Merged StreamScout TV Live Broadcast Channels */}
+      <StreamScoutView
+        isOpen={showStreamScout}
+        onClose={() => setShowStreamScout(false)}
+        language={currentLanguage}
+        profile={activeProfile}
+      />
+
+      {/* Merged MediaCommons Open Archive */}
+      <MediaCommonsView
+        isOpen={showMediaCommons}
+        onClose={() => setShowMediaCommons(false)}
+        language={currentLanguage}
+        profile={activeProfile}
+        pinnedAmbientIds={pinnedAmbientMedia.map((m) => m.id)}
+        onPinToAmbient={handlePinAmbientMedia}
+      />
+
       {/* OLED / Plasma Burn-In Pixel-Shift Screensaver */}
       <BurnInScreensaver
         isActive={isScreensaverActive}
         onWake={() => setIsScreensaverActive(false)}
         articles={filteredArticles}
         currentLanguage={currentLanguage}
+        timeFormat={timeFormat}
+        timeZone={timeZone}
       />
 
       {/* Anti-Screen Recording & Anti-Copy Security Shield */}
@@ -566,22 +1279,32 @@ export default function App() {
         showDetailsModal={showSecurityModal}
         onCloseDetailsModal={() => setShowSecurityModal(false)}
         onOpenTerms={() => setShowTermsModal(true)}
+        privacyCurtainEnabled={privacyCurtainEnabled}
+        watermarkEnabled={watermarkEnabled}
       />
 
       {/* Top Bar Contract: 3-Zone Architecture */}
       <header className="sticky top-0 z-30 px-6 lg:px-12 py-3.5 border-b border-zinc-300 dark:border-zinc-800/80 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md flex items-center justify-between gap-8">
-        {/* Zone 1: Brand Wordmark */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 1: Brand Wordmark (Click to replay startup slate) */}
+        <button
+          type="button"
+          onClick={() => {
+            soundFx.playSelect();
+            setShowStartup(true);
+          }}
+          title="NewsRule TV Startup Screen"
+          className="flex items-center gap-3 shrink-0 text-start hover:opacity-85 transition-opacity"
+        >
           <div className="w-8 h-8 rounded-lg bg-zinc-950 text-white dark:bg-amber-500 dark:text-zinc-950 font-black flex items-center justify-center text-base shadow-sm">
             NR
           </div>
           <span className="text-xl font-bold font-display tracking-tight text-zinc-950 dark:text-white uppercase whitespace-nowrap">
             News<span className="text-amber-700 dark:text-amber-400">Rule</span> TV
           </span>
-        </div>
+        </button>
 
-        {/* Zone 2: 5 Single-Line Nav Links */}
-        <nav className="hidden md:flex items-center gap-6 text-xs font-mono font-medium text-zinc-600 dark:text-zinc-400">
+        {/* Zone 2: Single-Line Nav Links */}
+        <nav className="hidden md:flex items-center gap-3 lg:gap-4 text-xs font-mono font-medium text-zinc-600 dark:text-zinc-400">
           <button
             onClick={() => {
               soundFx.playSelect();
@@ -598,10 +1321,42 @@ export default function App() {
           <button
             onClick={() => {
               soundFx.playSelect();
+              openStreamScoutWithGate();
+            }}
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1"
+            title={`${t.streamScoutTitle} [V]`}
+          >
+            {parentalControls.enabled && parentalControls.lockStreamScout ? (
+              <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+            ) : (
+              <Film className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+            )}
+            <span>{t.headerStreamScout} [V]</span>
+          </button>
+
+          <button
+            onClick={() => {
+              soundFx.playSelect();
+              openMediaCommonsWithGate();
+            }}
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1"
+            title={`${t.mediaCommonsTitle} [M]`}
+          >
+            {parentalControls.enabled && parentalControls.lockMediaCommons ? (
+              <Lock className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
+            ) : (
+              <Library className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
+            )}
+            <span>{t.headerMediaCommons} [M]</span>
+          </button>
+
+          <button
+            onClick={() => {
+              soundFx.playSelect();
               setActiveCategory('Weather');
               setFocusZone('content');
             }}
-            className={`whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1.5 ${
+            className={`whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1 ${
               activeCategory === 'Weather' ? 'text-zinc-950 dark:text-amber-400 font-bold' : ''
             }`}
           >
@@ -614,7 +1369,7 @@ export default function App() {
               soundFx.playSelect();
               setShowTeletext(true);
             }}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1.5"
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1"
           >
             <Radio className="w-3.5 h-3.5" />
             <span>{t.headerTeletext} [X]</span>
@@ -622,10 +1377,22 @@ export default function App() {
 
           <button
             onClick={() => {
+              soundFx.playSelect();
+              setIsAmbientMode(true);
+            }}
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1"
+            title={`${t.ambientTitle} [A]`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+            <span>{t.headerAmbient} [A]</span>
+          </button>
+
+          <button
+            onClick={() => {
               soundFx.playToggleMode();
               handleToggleTheme();
             }}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1.5"
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1"
             title="Switch White High-Contrast / Dark Broadcast Theme [C]"
           >
             <SunMoon className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
@@ -637,7 +1404,7 @@ export default function App() {
               soundFx.playSelect();
               setIsScreensaverActive(true);
             }}
-            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1.5"
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1"
             title="Launch OLED Burn-In Screensaver [B]"
           >
             <MoonStar className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
@@ -651,6 +1418,11 @@ export default function App() {
           <div className="hidden lg:flex items-center gap-1.5 text-xs font-mono text-zinc-600 dark:text-zinc-400 tabular-nums">
             <Clock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
             <span>{currentTime || '00:00:00'}</span>
+            {timeZone !== 'auto' && (
+              <span className="text-[10px] font-bold text-amber-800 dark:text-amber-400">
+                {getShortTimeZoneAbbr(timeZone)}
+              </span>
+            )}
           </div>
 
           {/* Primary Action: Language Selector */}
@@ -668,6 +1440,19 @@ export default function App() {
               {isTranslatingUi ? t.translatingLabel : langMeta.nativeLabel}
             </span>
             <span className="text-[10px] text-zinc-300 dark:text-zinc-400 font-sans hidden sm:inline">[L]</span>
+          </button>
+
+          {/* TV Settings */}
+          <button
+            onClick={() => {
+              soundFx.playSelect();
+              setShowSettingsModal(true);
+            }}
+            className="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-amber-400 dark:border-zinc-800 transition-colors"
+            title={`${t.settingsTitle} [G]`}
+            aria-label={t.settingsTitle}
+          >
+            <Settings className="w-4 h-4" />
           </button>
 
           {/* Hardware Specs & Burn-In Config */}
@@ -711,10 +1496,11 @@ export default function App() {
               setActiveCategory(cat);
               setFocusedIndex(0);
             }}
-            categories={CATEGORIES}
+            categories={visibleCategories}
             focusZone={focusZone}
             onSetFocusZone={(zone) => setFocusZone(zone)}
             language={currentLanguage}
+            tempUnit={tempUnit}
           />
         ) : (
           <ModernRichView
@@ -727,49 +1513,57 @@ export default function App() {
               setActiveCategory(cat);
               setFocusedIndex(0);
             }}
-            categories={CATEGORIES}
+            categories={visibleCategories}
             language={currentLanguage}
+            tempUnit={tempUnit}
           />
         )}
       </main>
 
       {/* Lower-Third News Marquee Ticker */}
-      <footer className="sticky bottom-0 z-30 bg-zinc-100 dark:bg-zinc-950 border-t-2 border-zinc-300 dark:border-zinc-800 text-zinc-900 dark:text-zinc-200 text-xs font-mono select-none">
-        <div className="flex items-center">
-          {/* Breaking Channel Mark */}
-          <div className="bg-red-700 dark:bg-red-600 px-4 py-2.5 font-bold text-white flex items-center gap-2 uppercase tracking-wider shrink-0 shadow-md">
-            <Radio className="w-3.5 h-3.5" />
-            <span>{t.newsWire}</span>
-          </div>
+      {showTicker && (
+        <footer className="sticky bottom-0 z-30 bg-zinc-100 dark:bg-zinc-950 border-t-2 border-zinc-300 dark:border-zinc-800 text-zinc-900 dark:text-zinc-200 text-xs font-mono select-none">
+          <div className="flex items-center">
+            {/* Breaking Channel Mark */}
+            <div className="bg-red-700 dark:bg-red-600 px-4 py-2.5 font-bold text-white flex items-center gap-2 uppercase tracking-wider shrink-0 shadow-md">
+              <Radio className="w-3.5 h-3.5" />
+              <span>{t.newsWire}</span>
+            </div>
 
-          {/* Scrolling Ticker Text */}
-          <div className="flex-1 overflow-hidden py-2 px-3 whitespace-nowrap bg-white dark:bg-zinc-900/90 text-zinc-800 dark:text-zinc-300">
-            <div className="inline-block animate-marquee hover:pause">
-              <span className="text-amber-800 dark:text-amber-400 font-bold mr-2">{t.tickerBreaking}</span>
-              <span>{t.tickerItems.breaking}</span>
-              <span className="mx-4 text-zinc-400 dark:text-zinc-600">■</span>
-              <span className="text-cyan-800 dark:text-cyan-400 font-bold mr-2">{t.tickerTech}</span>
-              <span>{t.tickerItems.tech}</span>
-              <span className="mx-4 text-zinc-400 dark:text-zinc-600">■</span>
-              <span className="text-emerald-800 dark:text-emerald-400 font-bold mr-2">{t.tickerMarkets}</span>
-              <span>{t.tickerItems.markets}</span>
-              <span className="mx-4 text-zinc-400 dark:text-zinc-600">■</span>
-              <span className="text-purple-800 dark:text-purple-400 font-bold mr-2">{t.tickerPolicy}</span>
-              <span>{t.tickerItems.policy}</span>
+            {/* Scrolling Ticker Text */}
+            <div className="flex-1 overflow-hidden py-2 px-3 whitespace-nowrap bg-white dark:bg-zinc-900/90 text-zinc-800 dark:text-zinc-300">
+              <div className="inline-block animate-marquee hover:pause">
+                {!kidSafeHideBreaking && (
+                  <>
+                    <span className="text-amber-800 dark:text-amber-400 font-bold mr-2">{t.tickerBreaking}</span>
+                    <span>{t.tickerItems.breaking}</span>
+                    <span className="mx-4 text-zinc-400 dark:text-zinc-600">■</span>
+                  </>
+                )}
+                <span className="text-cyan-800 dark:text-cyan-400 font-bold mr-2">{t.tickerTech}</span>
+                <span>{t.tickerItems.tech}</span>
+                <span className="mx-4 text-zinc-400 dark:text-zinc-600">■</span>
+                <span className="text-emerald-800 dark:text-emerald-400 font-bold mr-2">{t.tickerMarkets}</span>
+                <span>{t.tickerItems.markets}</span>
+                <span className="mx-4 text-zinc-400 dark:text-zinc-600">■</span>
+                <span className="text-purple-800 dark:text-purple-400 font-bold mr-2">{t.tickerPolicy}</span>
+                <span>{t.tickerItems.policy}</span>
+              </div>
+            </div>
+
+            {/* Remote Navigation Guide */}
+            <div className="hidden md:flex items-center gap-3 px-4 py-2 text-[11px] text-zinc-700 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-950 border-l border-zinc-300 dark:border-zinc-800 shrink-0 font-mono">
+              <span>{t.navHints.navigate}</span>
+              <span>{t.navHints.open}</span>
+              <span>{t.navHints.mode}</span>
+              <span>{t.navHints.language}</span>
+              <span>[C] {t.themeHint}</span>
+              <span>[B] {t.saverHint}</span>
+              <span>[G] {t.settingsTitle}</span>
             </div>
           </div>
-
-          {/* Remote Navigation Guide */}
-          <div className="hidden md:flex items-center gap-3 px-4 py-2 text-[11px] text-zinc-700 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-950 border-l border-zinc-300 dark:border-zinc-800 shrink-0 font-mono">
-            <span>{t.navHints.navigate}</span>
-            <span>{t.navHints.open}</span>
-            <span>{t.navHints.mode}</span>
-            <span>{t.navHints.language}</span>
-            <span>[C] {t.themeHint}</span>
-            <span>[B] {t.saverHint}</span>
-          </div>
-        </div>
-      </footer>
+        </footer>
+      )}
 
       {/* Virtual TV Remote Controller */}
       <VirtualTvRemote
@@ -780,7 +1574,7 @@ export default function App() {
         onToggleTeletext={() => setShowTeletext((prev) => !prev)}
         onOpenTerms={() => setShowTermsModal(true)}
         onOpenDiagnostics={() => setShowDiagnosticsModal(true)}
-        onToggleSpeech={handleToggleSpeech}
+        onToggleSpeech={() => handleToggleSpeech()}
         onOpenLanguage={() => setShowLanguageModal(true)}
         onSelectWeather={() => {
           setActiveCategory('Weather');
@@ -788,6 +1582,12 @@ export default function App() {
         }}
         onToggleTheme={handleToggleTheme}
         onStartScreensaver={() => setIsScreensaverActive(true)}
+        onStartAmbient={() => setIsAmbientMode(true)}
+        onOpenStreamScout={openStreamScoutWithGate}
+        onOpenMediaCommons={openMediaCommonsWithGate}
+        onOpenSettings={() => setShowSettingsModal(true)}
+        soundFxEnabled={soundFxEnabled}
+        onToggleSoundFx={handleToggleSoundFx}
         isSpeaking={isSpeaking}
         currentProfile={activeProfile}
         isTeletextOpen={showTeletext}
@@ -801,7 +1601,7 @@ export default function App() {
         isOpen={Boolean(activeArticle)}
         onClose={() => setActiveArticle(null)}
         isSpeaking={isSpeaking}
-        onToggleSpeech={handleToggleSpeech}
+        onToggleSpeech={() => handleToggleSpeech()}
         profile={activeProfile}
         language={currentLanguage}
       />
@@ -834,6 +1634,7 @@ export default function App() {
         currentMode={profileMode}
         onSelectMode={handleSelectProfileMode}
         onRefreshMetrics={handleRefreshHardware}
+        isProbing={isProbingHardware}
         screensaverTimeoutSec={screensaverTimeoutSec}
         onChangeScreensaverTimeout={handleChangeScreensaverTimeout}
         onLaunchScreensaver={() => setIsScreensaverActive(true)}
@@ -853,6 +1654,175 @@ export default function App() {
         onClose={() => setShowPlayReviewModal(false)}
         language={currentLanguage}
       />
+
+      {/* Unified TV Settings Modal */}
+      <SettingsModal
+        isOpen={showSettingsModal}
+        onClose={() => setShowSettingsModal(false)}
+        language={currentLanguage}
+        onOpenLanguageModal={() => setShowLanguageModal(true)}
+        theme={theme}
+        onChangeTheme={(next) => setTheme(next)}
+        profileMode={profileMode}
+        activeProfile={activeProfile}
+        hardwareSpecs={hardwareSpecs}
+        onSelectProfileMode={handleSelectProfileMode}
+        showTicker={showTicker}
+        onToggleTicker={handleToggleTicker}
+        startupEnabled={startupEnabled}
+        onToggleStartupEnabled={handleToggleStartupEnabled}
+        startupCalmNoise={startupCalmNoise}
+        onToggleStartupCalmNoise={handleToggleStartupCalmNoise}
+        onReplayStartup={() => setShowStartup(true)}
+        textScale={textScale}
+        onChangeTextScale={handleChangeTextScale}
+        reduceMotion={reduceMotion}
+        onToggleReduceMotion={handleToggleReduceMotion}
+        watermarkEnabled={watermarkEnabled}
+        onToggleWatermark={handleToggleWatermark}
+        privacyCurtainEnabled={privacyCurtainEnabled}
+        onTogglePrivacyCurtain={handleTogglePrivacyCurtain}
+        regionEdition={regionEdition}
+        onChangeRegionEdition={handleChangeRegionEdition}
+        timeFormat={timeFormat}
+        onChangeTimeFormat={handleChangeTimeFormat}
+        timeZone={timeZone}
+        onChangeTimeZone={handleChangeTimeZone}
+        tempUnit={tempUnit}
+        onChangeTempUnit={handleChangeTempUnit}
+        parentalControls={parentalControls}
+        onChangeParentalControls={handleChangeParentalControls}
+        screensaverTimeoutSec={screensaverTimeoutSec}
+        onChangeScreensaverTimeout={handleChangeScreensaverTimeout}
+        onLaunchScreensaver={() => setIsScreensaverActive(true)}
+        onLaunchAmbient={() => setIsAmbientMode(true)}
+        pinnedAmbientMedia={pinnedAmbientMedia}
+        onClearPinnedAmbient={handleClearPinnedAmbient}
+        soundFxEnabled={soundFxEnabled}
+        onToggleSoundFx={handleToggleSoundFx}
+        voiceRate={voiceRate}
+        onChangeVoiceRate={handleChangeVoiceRate}
+        isSpeaking={isSpeaking}
+        onTestVoice={() => handleToggleSpeech()}
+        onClearOfflineCache={handleClearOfflineCache}
+        onOpenDiagnostics={() => setShowDiagnosticsModal(true)}
+        onOpenSecurity={() => setShowSecurityModal(true)}
+        onOpenTerms={() => setShowTermsModal(true)}
+        onOpenPlayReview={() => setShowPlayReviewModal(true)}
+        onResetDefaults={handleResetDefaults}
+      />
+
+      {/* Parental PIN Gate Modal */}
+      {pendingLockedTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 dark:bg-black/85 backdrop-blur-md"
+          onClick={() => setPendingLockedTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl border-2 border-zinc-900 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-950 dark:text-zinc-100 shadow-2xl p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
+              <div className="flex items-center gap-2.5">
+                <Lock className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                <div>
+                  <h3 className="font-display font-bold text-base">
+                    {pendingLockedTarget === 'streamscout' ? t.headerStreamScout : t.headerMediaCommons}
+                  </h3>
+                  <p className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
+                    {t.settingsKidSafeFilter}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playBack();
+                  setPendingLockedTarget(null);
+                }}
+                className="p-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300"
+                aria-label={t.close}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {parentalControls.pin ? (
+              <form onSubmit={handleSubmitPinGate} className="space-y-3">
+                <p className="text-xs font-mono text-zinc-600 dark:text-zinc-400">
+                  Enter 4-digit Parental PIN to open this broadcast channel.
+                </p>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  autoFocus
+                  value={pinPromptInput}
+                  onChange={(e) => {
+                    setPinPromptInput(e.target.value.replace(/\D/g, '').slice(0, 4));
+                    setPinPromptError(null);
+                  }}
+                  placeholder="••••"
+                  className="w-full px-4 py-2.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 font-mono text-center text-lg tracking-[0.5em]"
+                />
+                {pinPromptError && (
+                  <p className="text-xs font-mono text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                    <span>{pinPromptError}</span>
+                  </p>
+                )}
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playBack();
+                      setPendingLockedTarget(null);
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-mono"
+                  >
+                    {t.close}
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-lg bg-zinc-950 text-white dark:bg-amber-400 dark:text-zinc-950 text-xs font-mono font-bold"
+                  >
+                    Unlock
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs font-mono text-zinc-600 dark:text-zinc-400">
+                  This channel is locked by Kid-Safe Filter. Manage restrictions inside Settings [G].
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playBack();
+                      setPendingLockedTarget(null);
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-mono"
+                  >
+                    {t.close}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playSelect();
+                      setPendingLockedTarget(null);
+                      setShowSettingsModal(true);
+                    }}
+                    className="px-4 py-2 rounded-lg bg-zinc-950 text-white dark:bg-amber-400 dark:text-zinc-950 text-xs font-mono font-bold"
+                  >
+                    {t.settingsTitle}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

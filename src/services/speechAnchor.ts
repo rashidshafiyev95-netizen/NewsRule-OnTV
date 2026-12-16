@@ -10,10 +10,32 @@ class SpeechAnchorService {
   private isSpeakingState: boolean = false;
   private listeners: Set<(isSpeaking: boolean) => void> = new Set();
   private currentLang: AppLanguage = getInitialAppLanguage();
+  private speechRate: number = (() => {
+    if (typeof window === 'undefined') return 1.0;
+    try {
+      const saved = parseFloat(localStorage.getItem('newsrule_voice_rate') || '1.0');
+      return saved >= 0.7 && saved <= 1.6 ? saved : 1.0;
+    } catch {
+      return 1.0;
+    }
+  })();
 
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.synth = window.speechSynthesis;
+    }
+  }
+
+  public getRate(): number {
+    return this.speechRate;
+  }
+
+  public setRate(rate: number) {
+    this.speechRate = Math.min(Math.max(rate, 0.7), 1.6);
+    try {
+      localStorage.setItem('newsrule_voice_rate', String(this.speechRate));
+    } catch {
+      // Storage ignore
     }
   }
 
@@ -104,7 +126,7 @@ class SpeechAnchorService {
       utterance.voice = anchorVoice;
     }
 
-    utterance.rate = 1.0;
+    utterance.rate = this.speechRate;
     utterance.pitch = 1.0;
 
     utterance.onstart = () => {

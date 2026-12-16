@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import { X, ChevronLeft, ChevronRight, Radio, Shield, Hash, ArrowLeft } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { NewsArticle } from '../types/news';
 import { soundFx } from '../services/soundFx';
 
@@ -24,20 +23,72 @@ export const TeletextView: React.FC<TeletextViewProps> = ({
   const langDir = getLanguageMeta(language).dir;
   const t = getTranslations(language);
 
-  if (!isOpen) return null;
+  const safeIndex = articles.length > 0 ? currentPageIndex % articles.length : 0;
+  const activeArticle = articles[safeIndex] || articles[0];
+  const pageNumber = 100 + (safeIndex + 1);
 
-  const activeArticle = articles[currentPageIndex] || articles[0];
-  const pageNumber = 100 + (currentPageIndex + 1);
-
-  const prevPage = () => {
+  const prevPage = useCallback(() => {
+    if (articles.length === 0) return;
     soundFx.playFocus();
     setCurrentPageIndex((prev) => (prev > 0 ? prev - 1 : articles.length - 1));
-  };
+  }, [articles.length]);
 
-  const nextPage = () => {
+  const nextPage = useCallback(() => {
+    if (articles.length === 0) return;
     soundFx.playFocus();
     setCurrentPageIndex((prev) => (prev < articles.length - 1 ? prev + 1 : 0));
-  };
+  }, [articles.length]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Backspace' || e.key === 'x' || e.key === 'X') {
+        e.preventDefault();
+        e.stopPropagation();
+        soundFx.playBack();
+        onClose();
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        nextPage();
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        prevPage();
+      } else if (e.key === 'Enter' && activeArticle) {
+        e.preventDefault();
+        e.stopPropagation();
+        soundFx.playSelect();
+        onSelectArticle(activeArticle);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [isOpen, activeArticle, nextPage, prevPage, onSelectArticle, onClose]);
+
+  if (!isOpen) return null;
+
+  if (!activeArticle) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/95 select-none font-mono">
+        <div className="w-full max-w-2xl bg-black border-4 border-yellow-400 p-6 text-yellow-300 text-center space-y-4">
+          <div className="text-lg font-bold text-cyan-400">NEWSRULE-TXT · P100</div>
+          <p className="text-sm text-zinc-300">{t.rulesBasedSummary}</p>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playBack();
+              onClose();
+            }}
+            className="bg-red-600 text-white px-4 py-1.5 font-bold"
+          >
+            {t.close} [Esc]
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-6 bg-black/95 select-none font-mono">

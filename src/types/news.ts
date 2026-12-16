@@ -5,13 +5,22 @@ export type ProfileMode = ProfileOverride;
 
 export interface HardwareMetrics {
   totalRamGb: number;
+  ramSource: 'deviceMemory' | 'heapEstimate' | 'fallback';
+  ramIsCapped: boolean;
   cpuCores: number;
   screenRes: string;
+  physicalRes: string;
+  devicePixelRatio: number;
   fps: number;
+  fpsMeasured: boolean;
   isLowSpec: boolean;
   detectedProfile: DeviceProfile;
+  classificationReasons: string[];
+  softwareGpu: boolean;
   userAgent: string;
   gpuRenderer?: string;
+  platformLabel: string;
+  networkType?: string;
 }
 
 export type NewsCategory =
@@ -49,4 +58,81 @@ export interface SecurityState {
   violationCount: number;
   showTerms: boolean;
   termsAccepted: boolean;
+}
+
+export type MediaCommonsType = 'all' | 'image' | 'video' | 'audio';
+
+export interface MediaCommonsItem {
+  id: string;
+  title: string;
+  mediaType: 'image' | 'video' | 'audio';
+  url: string;
+  thumbUrl: string;
+  mime: string;
+  license: string;
+  author: string;
+  description: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+  sizeBytes?: number;
+  pageUrl: string;
+  sources?: Array<{ url: string; type: string }>;
+}
+
+export type StreamScoutCategory =
+  | 'All'
+  | 'News'
+  | 'Science'
+  | 'Documentary'
+  | 'Weather'
+  | 'Culture'
+  | 'Verified';
+
+export interface StreamScoutChannel {
+  id: string;
+  channelNumber: number;
+  name: string;
+  category: StreamScoutCategory;
+  country: string;
+  language: string;
+  quality: string;
+  streamUrl: string;
+  posterUrl?: string;
+  website?: string;
+  description: string;
+  isVerifiedPublicFeed?: boolean;
+}
+
+export interface StreamProbeResult {
+  url: string;
+  reachable: boolean;
+  statusCode: number;
+  latencyMs: number;
+  contentType: string;
+  isHls: boolean;
+  variantCount: number;
+  resolutions: string[];
+  error?: string;
+}
+
+export type RegionEdition =
+  | 'Global'
+  | 'Caucasus & Caspian'
+  | 'Europe'
+  | 'Americas'
+  | 'Asia-Pacific'
+  | 'Middle East';
+
+export type TemperatureUnit = 'C' | 'F' | 'K';
+export type TimeFormat = '24h' | '12h';
+export type TimeZoneSetting = 'auto' | string;
+export type TextScale = 'standard' | 'large';
+
+export interface ParentalControlSettings {
+  enabled: boolean;
+  pin: string;
+  hideBreaking: boolean;
+  lockStreamScout: boolean;
+  lockMediaCommons: boolean;
 }
