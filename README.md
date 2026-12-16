@@ -32,3 +32,4 @@ Ensure your layout repository files stay compliant and your credentials remain h
 For direct deployment to an Android TV or Fire Stick:
 1. Install the free **Downloader** utility app on your television.
 2. Enter your direct GitHub Releases binary URL (`app-debug.apk`) to download and install the software instantly over your home network interface.
+3. Enjoy NewsRule!
