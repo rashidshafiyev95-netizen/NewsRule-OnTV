@@ -1,7 +1,11 @@
 import { GoogleGenAI } from '@google/genai';
 import { TRANSLATIONS, Translations } from './src/services/i18n';
 import { MOCK_NEWS_ARTICLES_EN } from './src/data/mockNews';
-import { NewsArticle } from './src/types/news';
+import { NewsArticle, WeatherForecastDay, WeatherLocation, WeatherReport } from './src/types/news';
+import {
+  DEFAULT_WEATHER_LOCATION,
+  PRESET_WEATHER_LOCATIONS,
+} from './src/services/weatherLocations';
 
 let cachedAiClient: GoogleGenAI | null = null;
 function getAiClient(): GoogleGenAI | null {
@@ -392,14 +396,9 @@ const i18nInFlight = new Map<string, Promise<Translations>>();
 const newsCache = new Map<string, { ts: number; articles: NewsArticle[] }>();
 const newsInFlight = new Map<string, Promise<NewsArticle[]>>();
 
-const weatherCache = new Map<
-  string,
-  { ts: number; data: { temp: number; condition: string; summary: string[] } }
->();
-const weatherInFlight = new Map<
-  string,
-  Promise<{ temp: number; condition: string; summary: string[] }>
->();
+const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
+const weatherCache = new Map<string, { ts: number; data: WeatherReport }>();
+const weatherInFlight = new Map<string, Promise<WeatherReport>>();
 
 const CONTEXTUAL_PHRASE_OVERRIDES: Record<string, string> = {
   'categories.all': 'All News',
@@ -664,143 +663,361 @@ export async function getLocalizedNewsArticles(options: {
   }
 }
 
-const DEFAULT_WEATHER_NATIVE: Record<string, { temp: number; condition: string; summary: string[] }> = {
-  en: {
-    temp: 18,
-    condition: 'Caspian Breeze & Partly Cloudy',
-    summary: [
-      'Moderate Khazri wind gusting along Baku Boulevard with daytime highs around 18°C.',
-      'A light windbreaker or layered sweater is recommended for evening strolls near the seaside.',
-    ],
-  },
-  az: {
-    temp: 18,
-    condition: 'Xəzri Meh və Qismən Buludlu',
-    summary: [
-      'Bakı bulvarı boyunca mülayim Xəzri küləyi, gündüz temperatur təxminən 18°C.',
-      'Dənizkənarı axşam gəzintiləri üçün yüngül pencək və ya gödəkcə tövsiyə olunur.',
-    ],
-  },
-  ru: {
-    temp: 18,
-    condition: 'Каспийский бриз, переменная облачность',
-    summary: [
-      'Умеренный ветер Хазри вдоль Бакинского бульвара, дневная температура около 18°C.',
-      'Для вечерней прогулки по набережной рекомендуется ветровка или легкая куртка.',
-    ],
-  },
-  tr: {
-    temp: 18,
-    condition: 'Hazar Esintisi ve Parçalı Bulutlu',
-    summary: [
-      'Bakü Bulvarı boyunca orta şiddette Hazri rüzgarı, gündüz en yüksek sıcaklık yaklaşık 18°C.',
-      'Sahil boyunca akşam yürüyüşleri için ince bir rüzgarlık veya ceket önerilir.',
-    ],
-  },
-  es: {
-    temp: 18,
-    condition: 'Brisa del Caspio y Parcialmente Nublado',
-    summary: [
-      'Viento moderado Khazri en el Bulevar de Bakú con máximas diurnas cercanas a los 18°C.',
-      'Se recomienda una chaqueta ligera para los paseos nocturnos junto al mar.',
-    ],
-  },
-  fr: {
-    temp: 18,
-    condition: 'Brise Caspienne et Temps Peu Nuageux',
-    summary: [
-      'Vent modéré Khazri le long du boulevard de Bakou avec des maximales autour de 18°C.',
-      'Un coupe-vent léger est conseillé pour les promenades en soirée en bord de mer.',
-    ],
-  },
-  de: {
-    temp: 18,
-    condition: 'Kaspische Brise & Leicht Bewölkt',
-    summary: [
-      'Mäßiger Khazri-Wind am Baku Boulevard mit Tageshöchstwerten um 18°C.',
-      'Für abendliche Spaziergänge an der Küste wird eine leichte Windjacke empfohlen.',
-    ],
-  },
-  ar: {
-    temp: 18,
-    condition: 'نسيم بحر قزوين وغائم جزئياً',
-    summary: [
-      'رياح خزري معتدلة على طول بوليفارد باكو مع درجات حرارة نهارية تقارب 18 درجة مئوية.',
-      'يُوصى بارتداء سترة خفيفة للنزهات المسائية بالقرب من الواجهة البحرية.',
-    ],
-  },
-  zh: {
-    temp: 18,
-    condition: '里海微风，局部多云',
-    summary: [
-      '巴库海滨大道沿线吹拂温和的哈兹里风，日间最高气温约为 18°C。',
-      '傍晚在海滨散步建议穿着轻便防风外套。',
-    ],
-  },
-};
+function describeWmoCode(code: number): { condition: string; advice: string } {
+  if (code === 0) {
+    return {
+      condition: 'Clear Skies & Bright Sun',
+      advice: 'Clear visibility across the metro corridor; sunglasses or light breathable layers are ideal.',
+    };
+  }
+  if (code >= 1 && code <= 3) {
+    return {
+      condition: code === 1 ? 'Mainly Clear & Mild' : 'Partly Cloudy & Breezy',
+      advice: 'A light overshirt or thin windbreaker is recommended for evening outdoor transit.',
+    };
+  }
+  if (code === 45 || code === 48) {
+    return {
+      condition: 'Coastal & Valley Mist',
+      advice: 'Reduced surface visibility expected; allow extra commute time and wear a light jacket.',
+    };
+  }
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+    return {
+      condition: code >= 63 || code >= 81 ? 'Steady Rain & Showers' : 'Scattered Light Rain',
+      advice: 'Carry a compact umbrella and wear a water-resistant shell or trench coat today.',
+    };
+  }
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    return {
+      condition: 'Snowfall & Freezing Air',
+      advice: 'Insulated winter coat, gloves, and traction footwear are strongly advised.',
+    };
+  }
+  if (code >= 95) {
+    return {
+      condition: 'Thunderstorms & Gusty Front',
+      advice: 'Stay indoors during peak squalls and wear waterproof outerwear if commuting.',
+    };
+  }
+  return {
+    condition: 'Variable Atmospheric Conditions',
+    advice: 'Dress in adaptable layers suited to changing daytime and evening conditions.',
+  };
+}
+
+function getWeekdayShort(dateIso: string, offset: number): string {
+  if (offset === 0) return 'TODAY';
+  if (offset === 1) return 'TOMORROW';
+  try {
+    const dt = new Date(`${dateIso}T12:00:00Z`);
+    return dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }).toUpperCase();
+  } catch {
+    return `DAY +${offset}`;
+  }
+}
+
+export async function searchWeatherLocations(query: string): Promise<WeatherLocation[]> {
+  const q = query.trim();
+  if (!q) return PRESET_WEATHER_LOCATIONS;
+
+  const lower = q.toLowerCase();
+  const presetMatches = PRESET_WEATHER_LOCATIONS.filter(
+    (loc) =>
+      loc.city.toLowerCase().includes(lower) ||
+      loc.country.toLowerCase().includes(lower) ||
+      loc.countryCode.toLowerCase() === lower
+  );
+
+  try {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+      q
+    )}&count=8&language=en&format=json`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'NewsRuleTV/2.0 (Weather Search)' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        results?: Array<{
+          id?: number;
+          name?: string;
+          country?: string;
+          country_code?: string;
+          latitude?: number;
+          longitude?: number;
+          admin1?: string;
+        }>;
+      };
+      if (Array.isArray(json.results) && json.results.length > 0) {
+        const mapped: WeatherLocation[] = json.results
+          .filter(
+            (r) =>
+              typeof r.name === 'string' &&
+              typeof r.latitude === 'number' &&
+              typeof r.longitude === 'number'
+          )
+          .map((r) => ({
+            id: `om-${r.id || `${r.name}-${r.country_code || 'XX'}`}`.toLowerCase().replace(/[^a-z0-9-]/g, '-'),
+            city: r.name as string,
+            country: r.country || r.country_code || 'International',
+            countryCode: (r.country_code || 'XX').toUpperCase(),
+            lat: r.latitude as number,
+            lon: r.longitude as number,
+            windLabel: 'Surface Wind',
+            regionLabel: r.admin1 || r.country || 'Global Station',
+          }));
+
+        // Merge deduplicated preset hits first if exact city/country match
+        const seen = new Set<string>();
+        const combined: WeatherLocation[] = [];
+        for (const item of [...presetMatches, ...mapped]) {
+          const key = `${item.city.toLowerCase()}|${item.country.toLowerCase()}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            combined.push(item);
+          }
+        }
+        return combined.slice(0, 10);
+      }
+    }
+  } catch {
+    // Fall back to curated preset matches when offline
+  }
+
+  return presetMatches;
+}
+
+async function fetchLiveOpenMeteoWeather(loc: WeatherLocation): Promise<WeatherReport | null> {
+  try {
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+      String(loc.lat)
+    )}&longitude=${encodeURIComponent(
+      String(loc.lon)
+    )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max&timezone=auto&forecast_days=4`;
+
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'NewsRuleTV/2.0 (Global Weather)' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as {
+      current?: {
+        temperature_2m?: number;
+        relative_humidity_2m?: number;
+        apparent_temperature?: number;
+        weather_code?: number;
+        wind_speed_10m?: number;
+        surface_pressure?: number;
+      };
+      daily?: {
+        time?: string[];
+        weather_code?: number[];
+        temperature_2m_max?: number[];
+        temperature_2m_min?: number[];
+        wind_speed_10m_max?: number[];
+      };
+    };
+
+    if (!json.current || typeof json.current.temperature_2m !== 'number') {
+      return null;
+    }
+
+    const temp = Math.round(json.current.temperature_2m);
+    const apparentTemp =
+      typeof json.current.apparent_temperature === 'number'
+        ? Math.round(json.current.apparent_temperature)
+        : temp;
+    const humidity = Math.round(json.current.relative_humidity_2m ?? 60);
+    const windKmh = Math.round(json.current.wind_speed_10m ?? 14);
+    const pressureHpa = Math.round(json.current.surface_pressure ?? 1015);
+    const wmoCode = typeof json.current.weather_code === 'number' ? json.current.weather_code : 2;
+    const { condition, advice } = describeWmoCode(wmoCode);
+
+    const windName = loc.windLabel || 'Surface Wind';
+    const forecast: WeatherForecastDay[] = [];
+    const times = json.daily?.time || [];
+    for (let i = 0; i < Math.min(3, times.length); i++) {
+      const fCode = json.daily?.weather_code?.[i] ?? wmoCode;
+      forecast.push({
+        dayOffset: i,
+        dayName: getWeekdayShort(times[i], i),
+        tempMax: Math.round(json.daily?.temperature_2m_max?.[i] ?? temp),
+        tempMin: Math.round(json.daily?.temperature_2m_min?.[i] ?? temp - 4),
+        windKmh: Math.round(json.daily?.wind_speed_10m_max?.[i] ?? windKmh),
+        condition: describeWmoCode(fCode).condition,
+      });
+    }
+
+    if (forecast.length === 0) {
+      forecast.push(
+        { dayOffset: 0, dayName: 'TODAY', tempMax: temp, tempMin: temp - 4, windKmh, condition },
+        { dayOffset: 1, dayName: 'TOMORROW', tempMax: temp + 2, tempMin: temp - 3, windKmh, condition },
+        { dayOffset: 2, dayName: 'DAY +2', tempMax: temp + 1, tempMin: temp - 4, windKmh, condition }
+      );
+    }
+
+    const highToday = forecast[0]?.tempMax ?? temp;
+    const lowToday = forecast[0]?.tempMin ?? temp - 4;
+
+    return {
+      location: loc,
+      temp,
+      apparentTemp,
+      humidity,
+      windKmh,
+      pressureHpa,
+      condition,
+      summary: [
+        `${loc.city}, ${loc.country}: Currently ${temp}°C (feels like ${apparentTemp}°C) with ${windName.toLowerCase()} winds at ${windKmh} km/h and range ${lowToday}°C–${highToday}°C.`,
+        advice,
+      ],
+      forecast,
+      isLive: true,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function getLocalizedWeatherForLocation(options: {
+  location?: Partial<WeatherLocation>;
+  lang: string;
+  langName?: string;
+  nativeLabel?: string;
+}): Promise<WeatherReport> {
+  const requestedLoc = options.location || {};
+  const presetMatch = PRESET_WEATHER_LOCATIONS.find(
+    (p) =>
+      (requestedLoc.id && p.id === requestedLoc.id) ||
+      (requestedLoc.city &&
+        requestedLoc.country &&
+        p.city.toLowerCase() === requestedLoc.city.toLowerCase() &&
+        p.country.toLowerCase() === requestedLoc.country.toLowerCase())
+  );
+
+  const resolvedLocation: WeatherLocation = presetMatch
+    ? presetMatch
+    : requestedLoc.city &&
+      typeof requestedLoc.lat === 'number' &&
+      typeof requestedLoc.lon === 'number' &&
+      Number.isFinite(requestedLoc.lat) &&
+      Number.isFinite(requestedLoc.lon)
+    ? {
+        id: requestedLoc.id || `custom-${requestedLoc.city.toLowerCase().replace(/[^a-z0-9]/g, '-')}`,
+        city: requestedLoc.city,
+        country: requestedLoc.country || 'International',
+        countryCode: (requestedLoc.countryCode || 'XX').toUpperCase(),
+        lat: requestedLoc.lat,
+        lon: requestedLoc.lon,
+        windLabel: requestedLoc.windLabel || 'Surface Wind',
+        regionLabel: requestedLoc.regionLabel || requestedLoc.country || 'Global Station',
+      }
+    : DEFAULT_WEATHER_LOCATION;
+
+  const lang = options.lang || 'en';
+  const cacheKey = `${resolvedLocation.id}_${lang}`;
+  const cached = weatherCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < WEATHER_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const existing = weatherInFlight.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async (): Promise<WeatherReport> => {
+    const liveReport = await fetchLiveOpenMeteoWeather(resolvedLocation);
+
+    const baseEn: WeatherReport = liveReport || {
+      location: resolvedLocation,
+      temp: 18,
+      apparentTemp: 17,
+      humidity: 62,
+      windKmh: 16,
+      pressureHpa: 1016,
+      condition:
+        resolvedLocation.id === 'az-baku'
+          ? 'Caspian Breeze & Partly Cloudy'
+          : 'Partly Cloudy & Clear Visibility',
+      summary: [
+        `${resolvedLocation.city}, ${resolvedLocation.country}: Moderate ${(
+          resolvedLocation.windLabel || 'surface'
+        ).toLowerCase()} breeze near 16 km/h with seasonal daytime temperatures.`,
+        'Adaptable layered clothing is recommended for evening outdoor transit.',
+      ],
+      forecast: [
+        { dayOffset: 0, dayName: 'TODAY', tempMax: 18, tempMin: 13, windKmh: 16, condition: 'Partly Cloudy' },
+        { dayOffset: 1, dayName: 'TOMORROW', tempMax: 20, tempMin: 14, windKmh: 14, condition: 'Mostly Clear' },
+        { dayOffset: 2, dayName: 'DAY +2', tempMax: 19, tempMin: 13, windKmh: 15, condition: 'Mild Breeze' },
+      ],
+      isLive: false,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (lang === 'en') {
+      weatherCache.set(cacheKey, { ts: Date.now(), data: baseEn });
+      return baseEn;
+    }
+
+    // Check Gemini when live/custom, or MinT / MyMemory neural translation for all 102 languages
+    if (process.env.GEMINI_API_KEY) {
+      const langDesc = options.langName
+        ? `${options.langName}${options.nativeLabel ? ` (${options.nativeLabel})` : ''} [ISO: ${lang}]`
+        : lang;
+      const aiTranslated = await generateWithGeminiJson<{
+        condition?: string;
+        summary?: string[];
+      }>(
+        `You are NewsRule Weather Assistant. CRITICAL: Respond STRICTLY in ${langDesc}. Translate and adapt the provided live weather telemetry for ${resolvedLocation.city}, ${resolvedLocation.country} (${baseEn.temp}°C, wind ${baseEn.windKmh} km/h, humidity ${baseEn.humidity}%). Return JSON with 'condition' (short sky summary in ${langDesc}) and 'summary' (2 concise sentences with today's conditions & clothing advice in ${langDesc}).`,
+        JSON.stringify({ condition: baseEn.condition, summary: baseEn.summary })
+      );
+      if (aiTranslated?.condition && Array.isArray(aiTranslated.summary) && aiTranslated.summary.length > 0) {
+        const result: WeatherReport = {
+          ...baseEn,
+          condition: aiTranslated.condition,
+          summary: aiTranslated.summary.slice(0, 2),
+        };
+        weatherCache.set(cacheKey, { ts: Date.now(), data: result });
+        return result;
+      }
+    }
+
+    const translatedTexts = await translateStrings(
+      [baseEn.condition, baseEn.summary[0], baseEn.summary[1]],
+      lang,
+      false
+    );
+    const localized: WeatherReport = {
+      ...baseEn,
+      condition: translatedTexts[0] || baseEn.condition,
+      summary: [
+        translatedTexts[1] || baseEn.summary[0],
+        translatedTexts[2] || baseEn.summary[1],
+      ],
+    };
+    weatherCache.set(cacheKey, { ts: Date.now(), data: localized });
+    return localized;
+  })();
+
+  weatherInFlight.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    weatherInFlight.delete(cacheKey);
+  }
+}
 
 export async function getLocalizedBakuWeather(
   lang: string,
   langName?: string,
   nativeLabel?: string
-): Promise<{ temp: number; condition: string; summary: string[] }> {
-  const cached = weatherCache.get(lang);
-  if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
-    return cached.data;
-  }
-
-  const existing = weatherInFlight.get(lang);
-  if (existing) return existing;
-
-  const task = (async () => {
-    const baseEn = DEFAULT_WEATHER_NATIVE.en;
-
-    if (process.env.GEMINI_API_KEY) {
-      const langDesc = langName
-        ? `${langName}${nativeLabel ? ` (${nativeLabel})` : ''} [ISO: ${lang}]`
-        : lang;
-      const aiWeather = await generateWithGeminiJson<{
-        temp?: number;
-        condition?: string;
-        summary?: string[];
-      }>(
-        `You are NewsRule Weather Assistant. CRITICAL: Respond STRICTLY in ${langDesc}. Return a clean JSON object for the current weather in Baku, Azerbaijan with 'temp' (Celsius number), 'condition' (string in ${langDesc}), and 'summary' (array of 2 concise bullet points with today's forecast and clothing advice in ${langDesc}).`,
-        `Provide current weather conditions and clothing advice for Baku, Azerbaijan in language: ${lang}.`
-      );
-      if (aiWeather?.condition && Array.isArray(aiWeather.summary)) {
-        const result = {
-          temp: typeof aiWeather.temp === 'number' ? aiWeather.temp : baseEn.temp,
-          condition: aiWeather.condition,
-          summary: aiWeather.summary,
-        };
-        weatherCache.set(lang, { ts: Date.now(), data: result });
-        return result;
-      }
-    }
-
-    if (DEFAULT_WEATHER_NATIVE[lang]) {
-      return DEFAULT_WEATHER_NATIVE[lang];
-    }
-
-    // Translate weather briefing dynamically into any of the remaining 93 languages
-    const [condition, line1, line2] = await translateStrings(
-      [baseEn.condition, baseEn.summary[0], baseEn.summary[1]],
-      lang,
-      false
-    );
-    const result = {
-      temp: baseEn.temp,
-      condition: condition || baseEn.condition,
-      summary: [line1 || baseEn.summary[0], line2 || baseEn.summary[1]],
-    };
-    weatherCache.set(lang, { ts: Date.now(), data: result });
-    return result;
-  })();
-
-  weatherInFlight.set(lang, task);
-  try {
-    return await task;
-  } finally {
-    weatherInFlight.delete(lang);
-  }
+): Promise<WeatherReport> {
+  return getLocalizedWeatherForLocation({
+    location: DEFAULT_WEATHER_LOCATION,
+    lang,
+    langName,
+    nativeLabel,
+  });
 }

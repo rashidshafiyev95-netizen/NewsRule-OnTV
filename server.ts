@@ -6,6 +6,8 @@ import {
   getLocalizedBakuWeather,
   getLocalizedNewsArticles,
   getLocalizedUiBundle,
+  getLocalizedWeatherForLocation,
+  searchWeatherLocations,
 } from './serverTranslator';
 import {
   MediaCommonsType,
@@ -96,8 +98,62 @@ app.post('/api/news/summarize', async (req, res) => {
 });
 
 /**
+ * NewsRule Global Weather Search:
+ * Finds cities and countries worldwide via Open-Meteo Geocoding + curated country presets.
+ */
+app.get('/api/weather/search', async (req, res) => {
+  try {
+    const q = ((req.query.q as string) || '').trim();
+    const locations = await searchWeatherLocations(q);
+    return res.json({ success: true, locations });
+  } catch (error: unknown) {
+    console.error('Weather location search error:', error);
+    return res.status(500).json({ success: false, locations: [] });
+  }
+});
+
+/**
  * NewsRule Weather Assistant:
- * Weather in Baku, Azerbaijan with full 102-language localization support.
+ * Live localized weather for any city/country worldwide with 102-language support.
+ */
+app.get('/api/weather', async (req, res) => {
+  const lang = ((req.query.lang as string) || 'en').trim();
+  const languageName = (req.query.langName as string) || '';
+  const nativeLabel = (req.query.nativeLabel as string) || '';
+  const id = (req.query.id as string) || '';
+  const city = (req.query.city as string) || '';
+  const country = (req.query.country as string) || '';
+  const countryCode = (req.query.countryCode as string) || '';
+  const windLabel = (req.query.windLabel as string) || '';
+  const regionLabel = (req.query.regionLabel as string) || '';
+  const parsedLat = parseFloat((req.query.lat as string) || '');
+  const parsedLon = parseFloat((req.query.lon as string) || '');
+
+  try {
+    const data = await getLocalizedWeatherForLocation({
+      location: {
+        id: id || undefined,
+        city: city || undefined,
+        country: country || undefined,
+        countryCode: countryCode || undefined,
+        windLabel: windLabel || undefined,
+        regionLabel: regionLabel || undefined,
+        lat: Number.isFinite(parsedLat) ? parsedLat : undefined,
+        lon: Number.isFinite(parsedLon) ? parsedLon : undefined,
+      },
+      lang,
+      langName: languageName,
+      nativeLabel,
+    });
+    return res.json(data);
+  } catch (error: unknown) {
+    console.error('Weather Assistant generation error:', error);
+    return res.status(500).json({ error: 'Weather lookup failed' });
+  }
+});
+
+/**
+ * NewsRule Weather Assistant (Baku compatibility route):
  */
 app.get('/api/weather/baku', async (req, res) => {
   const lang = ((req.query.lang as string) || 'en').trim();
@@ -111,11 +167,15 @@ app.get('/api/weather/baku', async (req, res) => {
     console.error('Weather Assistant generation error:', error);
     return res.json({
       temp: 18,
+      humidity: 62,
+      windKmh: 18,
+      pressureHpa: 1016,
       condition: 'Caspian Breeze & Partly Cloudy',
       summary: [
         'Moderate Khazri wind gusting along Baku Boulevard with daytime highs around 18°C.',
         'A light windbreaker or layered sweater is recommended for evening strolls near the seaside.',
       ],
+      forecast: [],
     });
   }
 });

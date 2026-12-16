@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { MoonStar, Tv } from 'lucide-react';
+import { MoonStar } from 'lucide-react';
 import { NewsArticle, TimeFormat, TimeZoneSetting } from '../types/news';
 import { AppLanguage, getLanguageMeta, getTranslations } from '../services/i18n';
 import { formatClockTime, formatLocalizedDate } from '../services/timeUtils';
@@ -153,7 +153,11 @@ export const BurnInScreensaver: React.FC<BurnInScreensaverProps> = ({
 
           {/* Minimal Channel Signature */}
           <div className="flex items-center gap-2.5 text-xs font-mono text-amber-500/75">
-            <Tv className="w-3.5 h-3.5" />
+            <img
+              src="/newsrule-logo.jpg"
+              alt="NewsRule TV"
+              className="w-4 h-4 rounded object-cover opacity-70"
+            />
             <span className="font-bold tracking-wider uppercase">{t.appName} TV</span>
             <span aria-hidden="true">·</span>
             <span className="text-zinc-500">{t.screensaverActive}</span>

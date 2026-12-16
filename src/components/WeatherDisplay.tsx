@@ -4,59 +4,89 @@ import {
   RefreshCw,
   Volume2,
   VolumeX,
-  ShieldCheck,
   MapPin,
   Wind,
   Droplets,
   Gauge,
-  Compass,
-  ArrowLeft
+  ArrowLeft,
+  Search,
+  Globe,
+  Check,
+  X,
 } from 'lucide-react';
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
 import { speechAnchor } from '../services/speechAnchor';
 import { AppLanguage, getTranslations, getLanguageMeta } from '../services/i18n';
-import { TemperatureUnit } from '../types/news';
+import { TemperatureUnit, WeatherLocation, WeatherReport } from '../types/news';
 import { formatTemperature } from '../services/timeUtils';
+import {
+  DEFAULT_WEATHER_LOCATION,
+  PRESET_WEATHER_LOCATIONS,
+} from '../services/weatherLocations';
 
 interface WeatherDisplayProps {
   onBackToNews?: () => void;
   isCompact?: boolean;
   currentLanguage?: AppLanguage;
   tempUnit?: TemperatureUnit;
+  weatherLocation?: WeatherLocation;
+  onChangeWeatherLocation?: (loc: WeatherLocation) => void;
 }
 
-const IMG_WEATHER_BAKU = '/src/assets/images/baku_caspian_boulevard_1794487961025.jpg';
+const IMG_WEATHER_BACKDROP = '/src/assets/images/baku_caspian_boulevard_1794487961025.jpg';
 
 export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
   onBackToNews,
   isCompact = false,
   currentLanguage = 'en',
   tempUnit = 'C',
+  weatherLocation = DEFAULT_WEATHER_LOCATION,
+  onChangeWeatherLocation,
 }) => {
   const t = getTranslations(currentLanguage);
 
-  const [weather, setWeather] = useState<{
-    temp: number | string;
-    condition: string;
-    summary: string[];
-  }>({
+  const [weather, setWeather] = useState<WeatherReport>({
+    location: weatherLocation,
     temp: 18,
-    condition: 'Caspian Breeze & Partly Cloudy',
+    apparentTemp: 17,
+    humidity: 62,
+    windKmh: 16,
+    pressureHpa: 1016,
+    condition: 'Partly Cloudy & Clear',
     summary: [t.weatherBriefTitle],
+    forecast: [
+      { dayOffset: 0, dayName: 'TODAY', tempMax: 18, tempMin: 13, windKmh: 16, condition: 'Partly Cloudy' },
+      { dayOffset: 1, dayName: 'TOMORROW', tempMax: 20, tempMin: 14, windKmh: 14, condition: 'Mostly Clear' },
+      { dayOffset: 2, dayName: 'DAY +2', tempMax: 19, tempMin: 13, windKmh: 15, condition: 'Mild Breeze' },
+    ],
+    isLive: false,
   });
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
 
-  const loadWeather = useCallback(async () => {
-    setIsLoading(true);
-    const data = await AIStudioClient.fetchBakuWeather(currentLanguage);
-    setWeather(data);
-    setIsLoading(false);
-  }, [currentLanguage]);
+  // Global Country / City Search state
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchResults, setSearchResults] = useState<WeatherLocation[]>([]);
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [showCountryPicker, setShowCountryPicker] = useState<boolean>(false);
+
+  const loadWeather = useCallback(
+    async (forceRefresh: boolean = false) => {
+      setIsLoading(true);
+      const data = await AIStudioClient.fetchWeather(
+        weatherLocation,
+        currentLanguage,
+        forceRefresh
+      );
+      setWeather(data);
+      setIsLoading(false);
+    },
+    [weatherLocation, currentLanguage]
+  );
 
   useEffect(() => {
-    loadWeather();
+    loadWeather(false);
   }, [loadWeather]);
 
   useEffect(() => {
@@ -66,14 +96,51 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
     return unsub;
   }, []);
 
+  // Debounced global city/country search
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearching(true);
+    const timer = setTimeout(() => {
+      AIStudioClient.searchWeatherLocations(trimmed).then((hits) => {
+        if (!cancelled) {
+          setSearchResults(hits);
+          setIsSearching(false);
+        }
+      });
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  const handleSelectLocation = (loc: WeatherLocation) => {
+    soundFx.playSelect();
+    if (onChangeWeatherLocation) {
+      onChangeWeatherLocation(loc);
+    }
+    setSearchQuery('');
+    setSearchResults([]);
+    setShowCountryPicker(false);
+  };
+
   const displayTemp = formatTemperature(weather.temp, tempUnit);
+  const activeLoc = weather.location || weatherLocation;
 
   const handleReadAloud = () => {
     soundFx.playSelect();
     if (isSpeaking) {
       speechAnchor.stop();
     } else {
-      const headline = `${t.weatherTitle}: ${displayTemp}, ${weather.condition}`;
+      const headline = `${activeLoc.city}, ${activeLoc.country}: ${displayTemp}, ${weather.condition}`;
       speechAnchor.speakArticle(headline, weather.summary, undefined, currentLanguage);
     }
   };
@@ -83,56 +150,84 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
     return (
       <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-zinc-100 dark:bg-zinc-900/90 border border-zinc-300 dark:border-zinc-800 text-xs font-mono">
         <CloudSun className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+        <span className="text-zinc-600 dark:text-zinc-400">{activeLoc.city}</span>
         <span className="font-bold text-zinc-950 dark:text-white tabular-nums">{displayTemp}</span>
-        <span className="text-zinc-600 dark:text-zinc-400 hidden xl:inline truncate max-w-[120px]">{weather.condition}</span>
+        <span className="text-zinc-600 dark:text-zinc-400 hidden xl:inline truncate max-w-[120px]">
+          {weather.condition}
+        </span>
       </div>
     );
   }
 
-  // Full Screen TV Weather Hub
+  // Full Screen TV Global Weather Hub
   return (
     <div className="w-full flex-1 flex flex-col rounded-2xl overflow-hidden border-2 border-zinc-300 dark:border-zinc-800/80 bg-white dark:bg-zinc-950 text-zinc-950 dark:text-zinc-100 select-none shadow-2xl">
-      {/* Top Hero Banner with Real Baku Panoramic Photography */}
+      {/* Top Hero Banner */}
       <div className="relative h-64 sm:h-80 w-full overflow-hidden bg-zinc-900">
         <img
-          src={IMG_WEATHER_BAKU}
-          alt="Baku Boulevard and Caspian Sea"
-          className="w-full h-full object-cover opacity-60"
+          src={IMG_WEATHER_BACKDROP}
+          alt={`${activeLoc.city}, ${activeLoc.country} Atmospheric Skyline`}
+          className="w-full h-full object-cover opacity-55"
           loading="eager"
           referrerPolicy="no-referrer"
         />
         <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/90 via-zinc-950/40 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-zinc-950/90 via-zinc-950/45 to-transparent" />
 
         {/* Top Floating Controls */}
-        <div className="absolute top-4 left-5 right-5 flex items-center justify-between">
+        <div className="absolute top-4 left-5 right-5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-mono text-zinc-300">
             <span className="text-amber-400 font-bold">CH 010</span>
             <span aria-hidden="true">·</span>
-            <span>Baku, Azerbaijan</span>
-            <span aria-hidden="true">·</span>
-            <span className="text-zinc-400">Absheron Maritime Coastline</span>
+            <span className="inline-flex items-center gap-1.5 text-white font-semibold">
+              <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>
+                {activeLoc.city}, {activeLoc.country}
+              </span>
+            </span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span className="text-zinc-400 hidden sm:inline">
+              {activeLoc.regionLabel || activeLoc.countryCode}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
+              type="button"
               onClick={() => {
                 soundFx.playSelect();
-                loadWeather();
+                setShowCountryPicker((prev) => !prev);
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/80 backdrop-blur-md border border-zinc-700/80 text-zinc-200 text-xs font-mono hover:bg-zinc-800 transition-colors"
-              title="Refresh Forecast [R]"
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
+                showCountryPicker
+                  ? 'bg-amber-400 text-zinc-950 border-amber-400 font-bold'
+                  : 'bg-zinc-900/85 backdrop-blur-md border-zinc-700/80 text-zinc-200 hover:bg-zinc-800'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Change Country / City</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playSelect();
+                loadWeather(true);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-900/85 backdrop-blur-md border border-zinc-700/80 text-zinc-200 text-xs font-mono hover:bg-zinc-800 transition-colors"
+              title="Refresh Forecast"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-amber-400' : ''}`} />
               <span className="hidden sm:inline">{t.refreshForecast}</span>
             </button>
 
             <button
+              type="button"
               onClick={handleReadAloud}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
                 isSpeaking
                   ? 'bg-amber-400 text-black border-amber-400 font-bold animate-pulse'
-                  : 'bg-zinc-900/80 backdrop-blur-md hover:bg-zinc-800 text-amber-300 border-amber-500/30'
+                  : 'bg-zinc-900/85 backdrop-blur-md hover:bg-zinc-800 text-amber-300 border-amber-500/30'
               }`}
             >
               {isSpeaking ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
@@ -141,11 +236,12 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
 
             {onBackToNews && (
               <button
+                type="button"
                 onClick={() => {
                   soundFx.playBack();
                   onBackToNews();
                 }}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-900/80 backdrop-blur-md border border-zinc-700 text-zinc-300 text-xs font-mono hover:text-white"
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-zinc-900/85 backdrop-blur-md border border-zinc-700 text-zinc-300 text-xs font-mono hover:text-white"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{t.backToMenu} [Esc]</span>
@@ -166,7 +262,7 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
               </span>
             </div>
             <p className="text-xs text-zinc-400 font-mono mt-1">
-              {t.weatherStation}
+              {activeLoc.city}, {activeLoc.country} · {weather.isLive ? 'Live Meteorological Telemetry' : 'Regional Station Briefing'}
             </p>
           </div>
 
@@ -174,28 +270,162 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
           <div className="flex items-center gap-4 text-xs font-mono text-zinc-300 bg-black/60 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/10">
             <div className="flex items-center gap-1.5">
               <Wind className="w-4 h-4 text-cyan-400" />
-              <span>Khazri: 18 km/h</span>
+              <span>
+                {activeLoc.windLabel || 'Wind'}: {weather.windKmh} km/h
+              </span>
             </div>
             <span className="text-zinc-600">|</span>
             <div className="flex items-center gap-1.5">
               <Droplets className="w-4 h-4 text-blue-400" />
-              <span>{t.weatherHumidity}: 62%</span>
+              <span>
+                {t.weatherHumidity}: {weather.humidity}%
+              </span>
             </div>
             <span className="text-zinc-600">|</span>
             <div className="flex items-center gap-1.5">
               <Gauge className="w-4 h-4 text-amber-400" />
-              <span>1016 hPa</span>
+              <span>{weather.pressureHpa} hPa</span>
             </div>
           </div>
         </div>
       </div>
 
+      {/* Expandable Country & Global City Picker */}
+      <div className="px-6 sm:px-8 pt-5 pb-4 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-900/40 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {/* Global Search Input */}
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search any city or country (e.g. Tokyo, London, Brazil)..."
+              className="w-full pl-9 pr-8 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-600 dark:focus:border-amber-400"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setSearchResults([]);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                aria-label="Clear city search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-mono text-zinc-600 dark:text-zinc-400">
+            <span>{PRESET_WEATHER_LOCATIONS.length} Featured Countries + Global Search</span>
+          </div>
+        </div>
+
+        {/* Live Search Dropdown Results */}
+        {searchQuery.trim() && (
+          <div className="p-3 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 space-y-2">
+            <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+              {isSearching ? 'Searching global stations...' : `Matches for "${searchQuery}"`}
+            </div>
+            {searchResults.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {searchResults.map((loc) => {
+                  const selected = loc.id === activeLoc.id;
+                  return (
+                    <button
+                      key={loc.id}
+                      type="button"
+                      onClick={() => handleSelectLocation(loc)}
+                      className={`px-3 py-2 rounded-lg border text-xs font-mono text-start flex items-center justify-between gap-2 transition-colors ${
+                        selected
+                          ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400 font-bold'
+                          : 'bg-zinc-50 dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate font-semibold">
+                          {loc.city}, {loc.country}
+                        </div>
+                        <div
+                          className={`text-[10px] truncate ${
+                            selected ? 'opacity-80' : 'text-zinc-500 dark:text-zinc-400'
+                          }`}
+                        >
+                          {loc.countryCode} · {loc.regionLabel || 'Global'}
+                        </div>
+                      </div>
+                      {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : !isSearching ? (
+              <p className="text-xs font-mono text-zinc-500">
+                No matching city or country found. Try another name.
+              </p>
+            ) : null}
+          </div>
+        )}
+
+        {/* Featured Countries Bar (Quick One-Click Switch or Expanded Full Grid) */}
+        <div
+          className={
+            showCountryPicker
+              ? 'grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2'
+              : 'flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none'
+          }
+        >
+          {(showCountryPicker
+            ? PRESET_WEATHER_LOCATIONS
+            : PRESET_WEATHER_LOCATIONS.slice(0, 10)
+          ).map((loc) => {
+            const selected = loc.id === activeLoc.id;
+            return (
+              <button
+                key={loc.id}
+                type="button"
+                onClick={() => handleSelectLocation(loc)}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-mono whitespace-nowrap flex items-center justify-between gap-1.5 shrink-0 transition-colors ${
+                  selected
+                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400 font-bold'
+                    : 'bg-white dark:bg-zinc-950 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                }`}
+              >
+                <span className="truncate">
+                  {loc.countryCode} · {loc.city}
+                </span>
+                {selected && <Check className="w-3 h-3 shrink-0" />}
+              </button>
+            );
+          })}
+          {!showCountryPicker && (
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playFocus();
+                setShowCountryPicker(true);
+              }}
+              className="px-3 py-1.5 rounded-lg border border-dashed border-zinc-400 dark:border-zinc-700 text-xs font-mono text-zinc-700 dark:text-zinc-300 hover:border-amber-500 shrink-0"
+            >
+              +{PRESET_WEATHER_LOCATIONS.length - 10} More...
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Advisory Content & Bulleted Insights */}
-      <div dir={getLanguageMeta(currentLanguage).dir} className="p-6 sm:p-8 space-y-6 bg-white dark:bg-zinc-950">
+      <div
+        dir={getLanguageMeta(currentLanguage).dir}
+        className="p-6 sm:p-8 space-y-6 bg-white dark:bg-zinc-950"
+      >
         <div>
           <h3 className="text-sm font-mono uppercase tracking-wider text-amber-800 dark:text-amber-400 font-bold mb-3 flex items-center justify-between">
             <span>{t.weatherBriefTitle}</span>
-            <span className="text-[11px] text-zinc-600 dark:text-zinc-500 font-normal">{t.weatherCoastalTelemetry}</span>
+            <span className="text-[11px] text-zinc-600 dark:text-zinc-500 font-normal">
+              {activeLoc.country} · {weather.isLive ? 'Live Telemetry' : 'Forecast Ready'}
+            </span>
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -213,27 +443,37 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
           </div>
         </div>
 
-        {/* 3-Day Maritime Outlook Strip */}
+        {/* 3-Day Regional Outlook Strip */}
         <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800/80">
           <div className="text-xs font-mono text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-3">
-            {t.weatherTrajectory}
+            {activeLoc.city}, {activeLoc.country} · 3-Day Forecast Trajectory
           </div>
-          <div className="grid grid-cols-3 gap-3 text-center font-mono">
-            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800">
-              <div className="text-xs text-zinc-600 dark:text-zinc-400">{t.weatherToday}</div>
-              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">{formatTemperature(18, tempUnit)}</div>
-              <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">Khazri 18 km/h</div>
-            </div>
-            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800">
-              <div className="text-xs text-zinc-600 dark:text-zinc-400">{t.weatherTomorrow}</div>
-              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">{formatTemperature(21, tempUnit)}</div>
-              <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">Gilavar 12 km/h</div>
-            </div>
-            <div className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800">
-              <div className="text-xs text-zinc-600 dark:text-zinc-400">{t.weatherSaturday}</div>
-              <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">{formatTemperature(19, tempUnit)}</div>
-              <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">ABŞERON 1016 hPa</div>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center font-mono">
+            {weather.forecast.slice(0, 3).map((day) => {
+              const label =
+                day.dayOffset === 0
+                  ? t.weatherToday
+                  : day.dayOffset === 1
+                  ? t.weatherTomorrow
+                  : day.dayName;
+              return (
+                <div
+                  key={day.dayOffset}
+                  className="p-3.5 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800"
+                >
+                  <div className="text-xs text-zinc-600 dark:text-zinc-400">{label}</div>
+                  <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">
+                    {formatTemperature(day.tempMax, tempUnit)}
+                    <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400 ml-1.5">
+                      / {formatTemperature(day.tempMin, tempUnit)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 truncate">
+                    {day.windKmh} km/h · {day.condition}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>

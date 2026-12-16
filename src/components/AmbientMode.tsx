@@ -6,10 +6,15 @@ import {
   ArrowRight,
   Volume2,
   VolumeX,
-  X,
-  Tv
+  X
 } from 'lucide-react';
-import { NewsArticle, TemperatureUnit, TimeFormat, TimeZoneSetting } from '../types/news';
+import {
+  NewsArticle,
+  TemperatureUnit,
+  TimeFormat,
+  TimeZoneSetting,
+  WeatherLocation,
+} from '../types/news';
 import {
   AppLanguage,
   getLanguageMeta,
@@ -17,6 +22,7 @@ import {
   getTranslations,
 } from '../services/i18n';
 import { formatClockTime, formatLocalizedDate, formatTemperature } from '../services/timeUtils';
+import { DEFAULT_WEATHER_LOCATION } from '../services/weatherLocations';
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
 
@@ -32,6 +38,7 @@ interface AmbientModeProps {
   timeFormat?: TimeFormat;
   timeZone?: TimeZoneSetting;
   tempUnit?: TemperatureUnit;
+  weatherLocation?: WeatherLocation;
 }
 
 const AMBIENT_SCENES = [
@@ -69,6 +76,7 @@ export const AmbientMode: React.FC<AmbientModeProps> = ({
   timeFormat = '24h',
   timeZone = 'auto',
   tempUnit = 'C',
+  weatherLocation = DEFAULT_WEATHER_LOCATION,
 }) => {
   const [sceneIndex, setSceneIndex] = useState<number>(0);
   const [clockText, setClockText] = useState<string>('');
@@ -82,11 +90,11 @@ export const AmbientMode: React.FC<AmbientModeProps> = ({
   const t = getTranslations(currentLanguage);
   const langMeta = getLanguageMeta(currentLanguage);
 
-  // Sync Baku weather brief into Ambient clock & atmosphere readout
+  // Sync active city/country weather brief into Ambient clock & atmosphere readout
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    AIStudioClient.fetchBakuWeather(currentLanguage).then((data) => {
+    AIStudioClient.fetchWeather(weatherLocation, currentLanguage).then((data) => {
       if (active) {
         setWeather({ temp: data.temp, condition: data.condition });
       }
@@ -94,7 +102,7 @@ export const AmbientMode: React.FC<AmbientModeProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen, currentLanguage]);
+  }, [isOpen, currentLanguage, weatherLocation]);
 
   // Live clock, localized date, gentle gallery cycle (16s), and anti-burn-in HUD drift (22s)
   useEffect(() => {
@@ -231,7 +239,11 @@ export const AmbientMode: React.FC<AmbientModeProps> = ({
         {/* Top Ambient Broadcast Ribbon */}
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-xs sm:text-sm font-mono text-zinc-200">
-            <Tv className="w-4 h-4 text-amber-400 shrink-0" />
+            <img
+              src="/newsrule-logo.jpg"
+              alt="NewsRule TV"
+              className="w-6 h-6 rounded-md object-cover border border-white/20 shrink-0"
+            />
             <span className="font-bold tracking-wider uppercase text-white">
               {t.appName} TV
             </span>
@@ -365,11 +377,15 @@ export const AmbientMode: React.FC<AmbientModeProps> = ({
 
             <div className="pt-2 border-t border-white/15 inline-flex items-center gap-3 text-sm font-mono text-zinc-200">
               <CloudSun className="w-5 h-5 text-amber-400 shrink-0" />
+              <span className="text-zinc-300">
+                {weatherLocation.city}, {weatherLocation.countryCode}
+              </span>
+              <span aria-hidden="true" className="text-zinc-500">·</span>
               <span className="font-bold text-white tabular-nums">
                 {formatTemperature(weather.temp, tempUnit)}
               </span>
               <span aria-hidden="true" className="text-zinc-500">·</span>
-              <span className="text-zinc-300 max-w-[240px] truncate">{weather.condition}</span>
+              <span className="text-zinc-300 max-w-[220px] truncate">{weather.condition}</span>
             </div>
           </div>
         </div>

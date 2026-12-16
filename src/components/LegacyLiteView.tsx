@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
-import { NewsArticle, NewsCategory, TemperatureUnit } from '../types/news';
+import { NewsArticle, NewsCategory, TemperatureUnit, WeatherLocation } from '../types/news';
 import { soundFx } from '../services/soundFx';
 import { WeatherDisplay } from './WeatherDisplay';
 import { AppLanguage, getTranslations, getLocalizedCategoryName } from '../services/i18n';
@@ -17,6 +17,8 @@ interface LegacyLiteViewProps {
   onSetFocusZone: (zone: 'menu' | 'content') => void;
   language?: AppLanguage;
   tempUnit?: TemperatureUnit;
+  weatherLocation?: WeatherLocation;
+  onChangeWeatherLocation?: (loc: WeatherLocation) => void;
 }
 
 export const LegacyLiteView: React.FC<LegacyLiteViewProps> = ({
@@ -31,6 +33,8 @@ export const LegacyLiteView: React.FC<LegacyLiteViewProps> = ({
   onSetFocusZone,
   language = 'en',
   tempUnit = 'C',
+  weatherLocation,
+  onChangeWeatherLocation,
 }) => {
   const t = getTranslations(language);
   const activeArticle = articles[focusedIndex] || articles[0];
@@ -167,6 +171,8 @@ export const LegacyLiteView: React.FC<LegacyLiteViewProps> = ({
             <WeatherDisplay
               currentLanguage={language}
               tempUnit={tempUnit}
+              weatherLocation={weatherLocation}
+              onChangeWeatherLocation={onChangeWeatherLocation}
               onBackToNews={() => onSelectCategory('All')}
             />
           ) : articles.length === 0 ? (

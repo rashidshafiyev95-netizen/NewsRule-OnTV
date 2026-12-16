@@ -8,7 +8,6 @@ import {
   Play,
   Radio,
   ShieldCheck,
-  Tv,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -21,6 +20,7 @@ import {
   TemperatureUnit,
   TimeFormat,
   TimeZoneSetting,
+  WeatherLocation,
 } from '../types/news';
 import {
   AppLanguage,
@@ -30,6 +30,7 @@ import {
   getTranslations,
 } from '../services/i18n';
 import { formatClockTime, formatLocalizedDate, formatTemperature } from '../services/timeUtils';
+import { DEFAULT_WEATHER_LOCATION } from '../services/weatherLocations';
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
 
@@ -49,6 +50,7 @@ interface StartupAnimationProps {
   timeZone?: TimeZoneSetting;
   tempUnit?: TemperatureUnit;
   regionEdition?: RegionEdition;
+  weatherLocation?: WeatherLocation;
 }
 
 const STARTUP_BACKDROP_SRC = '/src/assets/images/baku_caspian_boulevard_1794487961025.jpg';
@@ -69,6 +71,7 @@ export const StartupAnimation: React.FC<StartupAnimationProps> = ({
   timeZone = 'auto',
   tempUnit = 'C',
   regionEdition = 'Global',
+  weatherLocation = DEFAULT_WEATHER_LOCATION,
 }) => {
   const [isFadingOut, setIsFadingOut] = useState<boolean>(false);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -113,11 +116,11 @@ export const StartupAnimation: React.FC<StartupAnimationProps> = ({
     return () => clearInterval(timer);
   }, [isOpen, language, timeFormat, timeZone]);
 
-  // Sync live Baku coastal weather into startup header telemetry
+  // Sync live weather for the selected city/country into startup header telemetry
   useEffect(() => {
     if (!isOpen) return;
     let active = true;
-    AIStudioClient.fetchBakuWeather(language).then((data) => {
+    AIStudioClient.fetchWeather(weatherLocation, language).then((data) => {
       if (active) {
         setWeather({ temp: data.temp, condition: data.condition });
       }
@@ -125,7 +128,7 @@ export const StartupAnimation: React.FC<StartupAnimationProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen, language]);
+  }, [isOpen, language, weatherLocation]);
 
   // Reset pause, fade & default audio mute state whenever startup opens
   useEffect(() => {
@@ -265,7 +268,11 @@ export const StartupAnimation: React.FC<StartupAnimationProps> = ({
       {/* Top Broadcast Identity & Live Clock / Weather Strip */}
       <header className="relative z-10 w-full max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-zinc-200 dark:border-zinc-800/80">
         <div className="flex items-center gap-3 text-xs sm:text-sm font-mono text-zinc-600 dark:text-zinc-400">
-          <Tv className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+          <img
+            src="/newsrule-logo.jpg"
+            alt="NewsRule TV"
+            className="w-5 h-5 rounded object-cover border border-zinc-300 dark:border-zinc-700 shrink-0"
+          />
           <span className="font-bold tracking-wider uppercase text-zinc-950 dark:text-white">
             {t.appName} TV
           </span>
@@ -280,10 +287,13 @@ export const StartupAnimation: React.FC<StartupAnimationProps> = ({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm font-mono text-zinc-700 dark:text-zinc-300">
           <div className="flex items-center gap-2">
             <CloudSun className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+            <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+              {weatherLocation.city}, {weatherLocation.countryCode}
+            </span>
             <span className="font-bold tabular-nums text-zinc-950 dark:text-white">
               {formatTemperature(weather.temp, tempUnit)}
             </span>
-            <span className="text-zinc-600 dark:text-zinc-400 truncate max-w-[200px]">
+            <span className="text-zinc-600 dark:text-zinc-400 truncate max-w-[180px]">
               {weather.condition}
             </span>
           </div>
@@ -316,8 +326,12 @@ export const StartupAnimation: React.FC<StartupAnimationProps> = ({
               isLegacy ? '' : 'animate-startup-reveal'
             }`}
           >
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-zinc-950 text-white dark:bg-amber-400 dark:text-zinc-950 font-black font-display text-2xl sm:text-3xl flex items-center justify-center shadow-lg tracking-tight shrink-0">
-              NR
+            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl overflow-hidden border-2 border-zinc-300 dark:border-amber-400/50 shadow-lg shrink-0 bg-zinc-950">
+              <img
+                src="/newsrule-logo.jpg"
+                alt="NewsRule TV Official Logo"
+                className="w-full h-full object-cover"
+              />
             </div>
 
             <div className="space-y-1">

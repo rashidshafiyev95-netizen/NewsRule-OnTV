@@ -136,3 +136,37 @@ export interface ParentalControlSettings {
   lockStreamScout: boolean;
   lockMediaCommons: boolean;
 }
+
+export interface WeatherLocation {
+  id: string;
+  city: string;
+  country: string;
+  countryCode: string;
+  lat: number;
+  lon: number;
+  windLabel?: string;
+  regionLabel?: string;
+}
+
+export interface WeatherForecastDay {
+  dayOffset: number;
+  dayName: string;
+  tempMax: number;
+  tempMin: number;
+  windKmh: number;
+  condition: string;
+}
+
+export interface WeatherReport {
+  location: WeatherLocation;
+  temp: number;
+  apparentTemp?: number;
+  humidity: number;
+  windKmh: number;
+  pressureHpa: number;
+  condition: string;
+  summary: string[];
+  forecast: WeatherForecastDay[];
+  isLive?: boolean;
+  updatedAt?: string;
+}

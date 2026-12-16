@@ -3,7 +3,7 @@ import {
   TrendingUp,
   ArrowRight
 } from 'lucide-react';
-import { NewsArticle, NewsCategory, TemperatureUnit } from '../types/news';
+import { NewsArticle, NewsCategory, TemperatureUnit, WeatherLocation } from '../types/news';
 import { soundFx } from '../services/soundFx';
 import { WeatherDisplay } from './WeatherDisplay';
 import { AppLanguage, getTranslations, getLocalizedCategoryName } from '../services/i18n';
@@ -18,6 +18,8 @@ interface ModernRichViewProps {
   categories: NewsCategory[];
   language?: AppLanguage;
   tempUnit?: TemperatureUnit;
+  weatherLocation?: WeatherLocation;
+  onChangeWeatherLocation?: (loc: WeatherLocation) => void;
 }
 
 export const ModernRichView: React.FC<ModernRichViewProps> = ({
@@ -30,6 +32,8 @@ export const ModernRichView: React.FC<ModernRichViewProps> = ({
   categories,
   language = 'en',
   tempUnit = 'C',
+  weatherLocation,
+  onChangeWeatherLocation,
 }) => {
   const t = getTranslations(language);
   const heroArticle = articles[0] || null;
@@ -70,6 +74,8 @@ export const ModernRichView: React.FC<ModernRichViewProps> = ({
         <WeatherDisplay
           currentLanguage={language}
           tempUnit={tempUnit}
+          weatherLocation={weatherLocation}
+          onChangeWeatherLocation={onChangeWeatherLocation}
           onBackToNews={() => onSelectCategory('All')}
         />
       ) : (

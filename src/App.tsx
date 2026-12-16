@@ -34,7 +34,8 @@ import {
   TemperatureUnit,
   TextScale,
   TimeFormat,
-  TimeZoneSetting
+  TimeZoneSetting,
+  WeatherLocation
 } from './types/news';
 import {
   detectHardwareSpecs,
@@ -45,6 +46,11 @@ import {
 import { soundFx } from './services/soundFx';
 import { speechAnchor } from './services/speechAnchor';
 import { formatClockTime, getShortTimeZoneAbbr, isValidTimeZone } from './services/timeUtils';
+import {
+  DEFAULT_WEATHER_LOCATION,
+  getSavedWeatherLocation,
+  saveWeatherLocation,
+} from './services/weatherLocations';
 import { AIStudioClient } from './services/aiStudioClient';
 import { getMockArticlesForLanguage } from './data/mockNews';
 import {
@@ -213,6 +219,9 @@ export default function App() {
       return 'C';
     }
   });
+  const [weatherLocation, setWeatherLocation] = useState<WeatherLocation>(() =>
+    getSavedWeatherLocation()
+  );
   const [parentalControls, setParentalControls] = useState<ParentalControlSettings>(() => {
     try {
       const raw = localStorage.getItem('newsrule_parental_controls');
@@ -458,6 +467,11 @@ export default function App() {
     }
   }, []);
 
+  const handleChangeWeatherLocation = useCallback((loc: WeatherLocation) => {
+    setWeatherLocation(loc);
+    saveWeatherLocation(loc);
+  }, []);
+
   const handleChangeParentalControls = useCallback((next: ParentalControlSettings) => {
     setParentalControls(next);
     try {
@@ -512,6 +526,7 @@ export default function App() {
     handleChangeTimeFormat('24h');
     handleChangeTimeZone('auto');
     handleChangeTempUnit('C');
+    handleChangeWeatherLocation(DEFAULT_WEATHER_LOCATION);
     handleChangeParentalControls({
       enabled: false,
       pin: '',
@@ -537,6 +552,7 @@ export default function App() {
     handleChangeTimeFormat,
     handleChangeTimeZone,
     handleChangeTempUnit,
+    handleChangeWeatherLocation,
     handleChangeParentalControls,
   ]);
 
@@ -1226,6 +1242,7 @@ export default function App() {
         timeZone={timeZone}
         tempUnit={tempUnit}
         regionEdition={regionEdition}
+        weatherLocation={weatherLocation}
       />
 
       {/* Serene Full-Bleed TV Ambient Mode */}
@@ -1244,6 +1261,7 @@ export default function App() {
         timeFormat={timeFormat}
         timeZone={timeZone}
         tempUnit={tempUnit}
+        weatherLocation={weatherLocation}
       />
 
       {/* Merged StreamScout TV Live Broadcast Channels */}
@@ -1295,9 +1313,11 @@ export default function App() {
           title="NewsRule TV Startup Screen"
           className="flex items-center gap-3 shrink-0 text-start hover:opacity-85 transition-opacity"
         >
-          <div className="w-8 h-8 rounded-lg bg-zinc-950 text-white dark:bg-amber-500 dark:text-zinc-950 font-black flex items-center justify-center text-base shadow-sm">
-            NR
-          </div>
+          <img
+            src="/newsrule-logo.jpg"
+            alt="NewsRule TV Official Logo"
+            className="w-8 h-8 rounded-lg object-cover border border-zinc-300 dark:border-amber-400/50 shadow-sm shrink-0 bg-zinc-950"
+          />
           <span className="text-xl font-bold font-display tracking-tight text-zinc-950 dark:text-white uppercase whitespace-nowrap">
             News<span className="text-amber-700 dark:text-amber-400">Rule</span> TV
           </span>
@@ -1501,6 +1521,8 @@ export default function App() {
             onSetFocusZone={(zone) => setFocusZone(zone)}
             language={currentLanguage}
             tempUnit={tempUnit}
+            weatherLocation={weatherLocation}
+            onChangeWeatherLocation={handleChangeWeatherLocation}
           />
         ) : (
           <ModernRichView
@@ -1516,6 +1538,8 @@ export default function App() {
             categories={visibleCategories}
             language={currentLanguage}
             tempUnit={tempUnit}
+            weatherLocation={weatherLocation}
+            onChangeWeatherLocation={handleChangeWeatherLocation}
           />
         )}
       </main>
@@ -1690,6 +1714,8 @@ export default function App() {
         onChangeTimeZone={handleChangeTimeZone}
         tempUnit={tempUnit}
         onChangeTempUnit={handleChangeTempUnit}
+        weatherLocation={weatherLocation}
+        onChangeWeatherLocation={handleChangeWeatherLocation}
         parentalControls={parentalControls}
         onChangeParentalControls={handleChangeParentalControls}
         screensaverTimeoutSec={screensaverTimeoutSec}

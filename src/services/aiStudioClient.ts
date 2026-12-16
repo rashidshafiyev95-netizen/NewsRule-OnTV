@@ -6,7 +6,10 @@ import {
   StreamProbeResult,
   StreamScoutCategory,
   StreamScoutChannel,
+  WeatherLocation,
+  WeatherReport,
 } from '../types/news';
+import { DEFAULT_WEATHER_LOCATION, PRESET_WEATHER_LOCATIONS } from './weatherLocations';
 import { getMockArticlesForLanguage } from '../data/mockNews';
 import {
   AppLanguage,
@@ -111,41 +114,33 @@ const WEATHER_FALLBACKS: Record<string, { temp: number; condition: string; summa
 };
 
 const pendingUiBundles = new Map<string, Promise<Translations>>();
-const pendingWeatherRequests = new Map<
-  string,
-  Promise<{ temp: number | string; condition: string; summary: string[] }>
->();
+const pendingWeatherRequests = new Map<string, Promise<WeatherReport>>();
 const pendingNewsRequests = new Map<string, Promise<NewsArticle[]>>();
 const clientArticlesCache = new Map<string, NewsArticle[]>();
-const clientWeatherCache = new Map<
-  string,
-  { temp: number | string; condition: string; summary: string[] }
->();
+const clientWeatherCache = new Map<string, WeatherReport>();
 
 const ARTICLES_STORAGE_PREFIX = 'newsrule_articles_v2_';
-const WEATHER_STORAGE_PREFIX = 'newsrule_weather_v1_';
-const WEATHER_STORAGE_TTL_MS = 30 * 60 * 1000;
+const WEATHER_STORAGE_PREFIX = 'newsrule_weather_v2_';
+const WEATHER_STORAGE_TTL_MS = 15 * 60 * 1000;
 
-function loadCachedWeather(
-  lang: string
-): { temp: number | string; condition: string; summary: string[] } | null {
-  if (clientWeatherCache.has(lang)) {
-    return clientWeatherCache.get(lang) || null;
+function loadCachedWeather(cacheKey: string): WeatherReport | null {
+  if (clientWeatherCache.has(cacheKey)) {
+    return clientWeatherCache.get(cacheKey) || null;
   }
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(`${WEATHER_STORAGE_PREFIX}${lang}`);
+    const raw = localStorage.getItem(`${WEATHER_STORAGE_PREFIX}${cacheKey}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       ts?: number;
-      data?: { temp: number | string; condition: string; summary: string[] };
+      data?: WeatherReport;
     };
     if (
       parsed?.data &&
       typeof parsed.ts === 'number' &&
       Date.now() - parsed.ts < WEATHER_STORAGE_TTL_MS
     ) {
-      clientWeatherCache.set(lang, parsed.data);
+      clientWeatherCache.set(cacheKey, parsed.data);
       return parsed.data;
     }
   } catch {
@@ -154,15 +149,12 @@ function loadCachedWeather(
   return null;
 }
 
-function saveCachedWeather(
-  lang: string,
-  data: { temp: number | string; condition: string; summary: string[] }
-): void {
-  clientWeatherCache.set(lang, data);
+function saveCachedWeather(cacheKey: string, data: WeatherReport): void {
+  clientWeatherCache.set(cacheKey, data);
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(
-      `${WEATHER_STORAGE_PREFIX}${lang}`,
+      `${WEATHER_STORAGE_PREFIX}${cacheKey}`,
       JSON.stringify({ ts: Date.now(), data })
     );
   } catch {
@@ -355,47 +347,133 @@ export class AIStudioClient {
   }
 
   /**
-   * NewsRule Weather Assistant client for Baku, Azerbaijan across all 102 languages.
+   * Search countries and cities worldwide for NewsRule Weather Assistant.
    */
-  public static async fetchBakuWeather(
-    lang?: AppLanguage
-  ): Promise<{ temp: number | string; condition: string; summary: string[] }> {
-    const activeLang = lang || getInitialAppLanguage();
-    const cached = loadCachedWeather(activeLang);
-    if (cached) return cached;
+  public static async searchWeatherLocations(query: string): Promise<WeatherLocation[]> {
+    const q = query.trim();
+    if (!q) return PRESET_WEATHER_LOCATIONS;
+    try {
+      const res = await fetch(`/api/weather/search?q=${encodeURIComponent(q)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (Array.isArray(data.locations)) {
+        return data.locations;
+      }
+    } catch (err) {
+      console.warn('Weather location search fallback:', err);
+    }
+    const lower = q.toLowerCase();
+    return PRESET_WEATHER_LOCATIONS.filter(
+      (loc) =>
+        loc.city.toLowerCase().includes(lower) ||
+        loc.country.toLowerCase().includes(lower) ||
+        loc.countryCode.toLowerCase() === lower
+    );
+  }
 
-    const existing = pendingWeatherRequests.get(activeLang);
-    if (existing) return existing;
+  /**
+   * Fetch live localized weather report for any configured city/country.
+   */
+  public static async fetchWeather(
+    location: WeatherLocation = DEFAULT_WEATHER_LOCATION,
+    lang?: AppLanguage,
+    forceRefresh: boolean = false
+  ): Promise<WeatherReport> {
+    const activeLang = lang || getInitialAppLanguage();
+    const cacheKey = `${location.id}_${activeLang}`;
+    if (!forceRefresh) {
+      const cached = loadCachedWeather(cacheKey);
+      if (cached) return cached;
+    }
+
+    const existing = pendingWeatherRequests.get(cacheKey);
+    if (existing && !forceRefresh) return existing;
 
     const langMeta = getLanguageMeta(activeLang);
-    const fallback = WEATHER_FALLBACKS[activeLang] || WEATHER_FALLBACKS.en;
+    const bakuFallback = WEATHER_FALLBACKS[activeLang] || WEATHER_FALLBACKS.en;
+    const isBaku = location.id === DEFAULT_WEATHER_LOCATION.id;
 
-    const task = (async () => {
+    const fallbackReport: WeatherReport = {
+      location,
+      temp: 18,
+      apparentTemp: 17,
+      humidity: 62,
+      windKmh: 16,
+      pressureHpa: 1016,
+      condition: isBaku ? bakuFallback.condition : 'Partly Cloudy & Clear',
+      summary: isBaku
+        ? bakuFallback.summary
+        : [
+            `${location.city}, ${location.country}: Seasonal daytime weather around 18°C.`,
+            'Adaptable layered clothing is recommended for outdoor transit.',
+          ],
+      forecast: [
+        { dayOffset: 0, dayName: 'TODAY', tempMax: 18, tempMin: 13, windKmh: 16, condition: 'Partly Cloudy' },
+        { dayOffset: 1, dayName: 'TOMORROW', tempMax: 20, tempMin: 14, windKmh: 14, condition: 'Mostly Clear' },
+        { dayOffset: 2, dayName: 'DAY +2', tempMax: 19, tempMin: 13, windKmh: 15, condition: 'Mild Breeze' },
+      ],
+      isLive: false,
+    };
+
+    const task = (async (): Promise<WeatherReport> => {
       try {
-        const res = await fetch(
-          `/api/weather/baku?lang=${encodeURIComponent(activeLang)}&langName=${encodeURIComponent(
-            langMeta.englishName
-          )}&nativeLabel=${encodeURIComponent(langMeta.nativeLabel)}`
-        );
+        const params = new URLSearchParams({
+          id: location.id,
+          city: location.city,
+          country: location.country,
+          countryCode: location.countryCode,
+          lat: String(location.lat),
+          lon: String(location.lon),
+          lang: activeLang,
+          langName: langMeta.englishName,
+          nativeLabel: langMeta.nativeLabel,
+        });
+        if (location.windLabel) params.set('windLabel', location.windLabel);
+        if (location.regionLabel) params.set('regionLabel', location.regionLabel);
+
+        const res = await fetch(`/api/weather?${params.toString()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const result = {
-          temp: data.temp ?? fallback.temp,
-          condition: data.condition || fallback.condition,
-          summary: Array.isArray(data.summary) ? data.summary : fallback.summary,
+        const data = (await res.json()) as Partial<WeatherReport>;
+        const result: WeatherReport = {
+          location: data.location || location,
+          temp: typeof data.temp === 'number' ? data.temp : fallbackReport.temp,
+          apparentTemp:
+            typeof data.apparentTemp === 'number' ? data.apparentTemp : fallbackReport.apparentTemp,
+          humidity: typeof data.humidity === 'number' ? data.humidity : fallbackReport.humidity,
+          windKmh: typeof data.windKmh === 'number' ? data.windKmh : fallbackReport.windKmh,
+          pressureHpa:
+            typeof data.pressureHpa === 'number' ? data.pressureHpa : fallbackReport.pressureHpa,
+          condition: data.condition || fallbackReport.condition,
+          summary:
+            Array.isArray(data.summary) && data.summary.length > 0
+              ? data.summary
+              : fallbackReport.summary,
+          forecast:
+            Array.isArray(data.forecast) && data.forecast.length > 0
+              ? data.forecast
+              : fallbackReport.forecast,
+          isLive: Boolean(data.isLive),
+          updatedAt: data.updatedAt,
         };
-        saveCachedWeather(activeLang, result);
+        saveCachedWeather(cacheKey, result);
         return result;
       } catch (err) {
         console.warn('Weather fetch fallback:', err);
-        return fallback;
+        return fallbackReport;
       } finally {
-        pendingWeatherRequests.delete(activeLang);
+        pendingWeatherRequests.delete(cacheKey);
       }
     })();
 
-    pendingWeatherRequests.set(activeLang, task);
+    pendingWeatherRequests.set(cacheKey, task);
     return task;
+  }
+
+  /**
+   * Backwards-compatible wrapper for Baku Weather Assistant.
+   */
+  public static async fetchBakuWeather(lang?: AppLanguage): Promise<WeatherReport> {
+    return AIStudioClient.fetchWeather(DEFAULT_WEATHER_LOCATION, lang);
   }
 
   /**
