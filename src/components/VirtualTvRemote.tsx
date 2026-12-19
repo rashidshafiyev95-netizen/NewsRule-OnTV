@@ -20,7 +20,8 @@ import {
   Sparkles,
   Film,
   Library,
-  Settings
+  Settings,
+  Mic
 } from 'lucide-react';
 import { soundFx } from '../services/soundFx';
 import { AppLanguage, TOTAL_SUPPORTED_LANGUAGES } from '../services/i18n';
@@ -42,6 +43,7 @@ interface VirtualTvRemoteProps {
   onOpenStreamScout?: () => void;
   onOpenMediaCommons?: () => void;
   onOpenSettings?: () => void;
+  onOpenVoice?: () => void;
   soundFxEnabled?: boolean;
   onToggleSoundFx?: (val: boolean) => void;
   isSpeaking: boolean;
@@ -68,6 +70,7 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
   onOpenStreamScout,
   onOpenMediaCommons,
   onOpenSettings,
+  onOpenVoice,
   soundFxEnabled,
   onToggleSoundFx,
   isSpeaking,
@@ -155,10 +158,10 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
                 if (onSelectWeather) onSelectWeather();
               }}
               className="py-1.5 px-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-semibold dark:text-cyan-300 dark:border-cyan-500/30 flex items-center justify-center gap-0.5 transition-colors"
-              title="NewsRule Weather Assistant (Baku) [W]"
+              title="Global Weather Assistant [W]"
             >
               <CloudSun className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
-              <span>Baku [W]</span>
+              <span>Wx [W]</span>
             </button>
 
             <button
@@ -233,13 +236,13 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-1 mb-3">
+          <div className="grid grid-cols-3 gap-1 mb-3">
             <button
               onClick={() => {
                 soundFx.playSelect();
                 if (onOpenStreamScout) onOpenStreamScout();
               }}
-              className="py-1.5 px-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-bold dark:text-amber-300 dark:border-amber-500/30 flex items-center justify-center gap-1 transition-colors"
+              className="py-1.5 px-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-bold dark:text-amber-300 dark:border-amber-500/30 flex items-center justify-center gap-1 transition-colors"
               title="StreamScout TV Live Channels [V]"
             >
               <Film className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
@@ -251,11 +254,24 @@ export const VirtualTvRemote: React.FC<VirtualTvRemoteProps> = ({
                 soundFx.playSelect();
                 if (onOpenMediaCommons) onOpenMediaCommons();
               }}
-              className="py-1.5 px-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-bold dark:text-cyan-300 dark:border-cyan-500/30 flex items-center justify-center gap-1 transition-colors"
+              className="py-1.5 px-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-950 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 text-[10px] font-bold dark:text-cyan-300 dark:border-cyan-500/30 flex items-center justify-center gap-1 transition-colors"
               title="MediaCommons Open Archive [M]"
             >
               <Library className="w-3 h-3 text-cyan-700 dark:text-cyan-400 shrink-0" />
-              <span>Commons [M]</span>
+              <span>Media [M]</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playSelect();
+                if (onOpenVoice) onOpenVoice();
+              }}
+              className="py-1.5 px-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white border border-zinc-950 dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 dark:border-amber-400 text-[10px] font-bold flex items-center justify-center gap-1 transition-colors shadow-sm"
+              title="Voice Command Mic [K]"
+            >
+              <Mic className="w-3 h-3 shrink-0" />
+              <span>Mic [K]</span>
             </button>
           </div>
 

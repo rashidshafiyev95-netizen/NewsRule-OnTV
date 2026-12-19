@@ -20,6 +20,7 @@ import {
   Settings,
   Lock,
   ShieldAlert,
+  Mic,
   X
 } from 'lucide-react';
 import {
@@ -79,6 +80,8 @@ import { AmbientMode } from './components/AmbientMode';
 import { StreamScoutView } from './components/StreamScoutView';
 import { MediaCommonsView } from './components/MediaCommonsView';
 import { SettingsModal } from './components/SettingsModal';
+import { VoiceControlOverlay } from './components/VoiceControlOverlay';
+import { parseVoiceCommand } from './services/voiceCommands';
 
 const CATEGORIES: NewsCategory[] = [
   'All',
@@ -111,6 +114,7 @@ export default function App() {
   const [showLanguageModal, setShowLanguageModal] = useState<boolean>(false);
   const [showPlayReviewModal, setShowPlayReviewModal] = useState<boolean>(false);
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
+  const [showVoiceModal, setShowVoiceModal] = useState<boolean>(false);
   const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(() => getInitialAppLanguage());
   const [theme, setTheme] = useState<'dark' | 'white-contrast'>(() => {
     try {
@@ -566,6 +570,7 @@ export default function App() {
       showStreamScout ||
       showMediaCommons ||
       showSettingsModal ||
+      showVoiceModal ||
       Boolean(pendingLockedTarget)
     ) {
       return;
@@ -595,6 +600,7 @@ export default function App() {
     showStreamScout,
     showMediaCommons,
     showSettingsModal,
+    showVoiceModal,
     pendingLockedTarget,
   ]);
 
@@ -915,6 +921,7 @@ export default function App() {
   const handleSelectCurrent = useCallback(() => {
     if (
       showSettingsModal ||
+      showVoiceModal ||
       showTermsModal ||
       showDiagnosticsModal ||
       showSecurityModal ||
@@ -946,6 +953,7 @@ export default function App() {
     }
   }, [
     showSettingsModal,
+    showVoiceModal,
     showTermsModal,
     showDiagnosticsModal,
     showSecurityModal,
@@ -966,6 +974,10 @@ export default function App() {
     }
     if (activeArticle) {
       setActiveArticle(null);
+      return;
+    }
+    if (showVoiceModal) {
+      setShowVoiceModal(false);
       return;
     }
     if (showSettingsModal) {
@@ -1007,6 +1019,7 @@ export default function App() {
   }, [
     pendingLockedTarget,
     activeArticle,
+    showVoiceModal,
     showSettingsModal,
     showLanguageModal,
     showPlayReviewModal,
@@ -1029,6 +1042,7 @@ export default function App() {
         showStreamScout ||
         showMediaCommons ||
         showSettingsModal ||
+        showVoiceModal ||
         showTeletext
       ) {
         return;
@@ -1183,6 +1197,12 @@ export default function App() {
           soundFx.playSelect();
           setShowSettingsModal((prev) => !prev);
           break;
+        case 'k':
+        case 'K':
+          e.preventDefault();
+          soundFx.playSelect();
+          setShowVoiceModal((prev) => !prev);
+          break;
         default:
           break;
       }
@@ -1197,6 +1217,7 @@ export default function App() {
     showStreamScout,
     showMediaCommons,
     showSettingsModal,
+    showVoiceModal,
     showTeletext,
     showLanguageModal,
     pendingLockedTarget,
@@ -1214,6 +1235,99 @@ export default function App() {
     openStreamScoutWithGate,
     openMediaCommonsWithGate,
   ]);
+
+  const handleExecuteVoiceCommand = useCallback(
+    async (transcript: string): Promise<string> => {
+      const parsed = parseVoiceCommand(transcript, filteredArticles);
+      const { action } = parsed;
+
+      switch (action.type) {
+        case 'weather': {
+          setActiveCategory('Weather');
+          setFocusZone('content');
+          if (action.query) {
+            const matches = await AIStudioClient.searchWeatherLocations(action.query);
+            if (matches.length > 0) {
+              handleChangeWeatherLocation(matches[0]);
+              return `Weather → ${matches[0].city}, ${matches[0].country}`;
+            }
+            return `Opened Weather (no station matched "${action.query}")`;
+          }
+          return parsed.label;
+        }
+        case 'category':
+          setActiveCategory(action.category);
+          setFocusedIndex(0);
+          setFocusZone('content');
+          return parsed.label;
+        case 'theme':
+          setTheme(action.theme);
+          return parsed.label;
+        case 'profile':
+          setProfileMode(action.profile);
+          setManualProfileOverride(action.profile);
+          return parsed.label;
+        case 'openModal':
+          if (action.modal === 'streamscout') openStreamScoutWithGate();
+          else if (action.modal === 'mediacommons') openMediaCommonsWithGate();
+          else if (action.modal === 'teletext') setShowTeletext(true);
+          else if (action.modal === 'ambient') setIsAmbientMode(true);
+          else if (action.modal === 'screensaver') setIsScreensaverActive(true);
+          else if (action.modal === 'settings') setShowSettingsModal(true);
+          else if (action.modal === 'language') setShowLanguageModal(true);
+          else if (action.modal === 'diagnostics') setShowDiagnosticsModal(true);
+          else if (action.modal === 'terms') setShowTermsModal(true);
+          else if (action.modal === 'security') setShowSecurityModal(true);
+          else if (action.modal === 'startup') setShowStartup(true);
+          return parsed.label;
+        case 'speech':
+          if (action.mode === 'stop') {
+            speechAnchor.stop();
+          } else {
+            const target = activeArticle || filteredArticles[focusedIndex] || filteredArticles[0];
+            if (target) {
+              speechAnchor.speakArticle(
+                target.title,
+                target.aiSummary,
+                target.fullContent,
+                currentLanguage
+              );
+            }
+          }
+          return parsed.label;
+        case 'soundFx':
+          handleToggleSoundFx(action.enabled);
+          return parsed.label;
+        case 'navigate':
+          handleNavigate(action.direction);
+          return parsed.label;
+        case 'select':
+          handleSelectCurrent();
+          return parsed.label;
+        case 'back':
+          handleBack();
+          return parsed.label;
+        case 'openArticle':
+          setActiveArticle(action.article);
+          return parsed.label;
+        default:
+          return parsed.label;
+      }
+    },
+    [
+      filteredArticles,
+      handleChangeWeatherLocation,
+      openStreamScoutWithGate,
+      openMediaCommonsWithGate,
+      activeArticle,
+      focusedIndex,
+      currentLanguage,
+      handleToggleSoundFx,
+      handleNavigate,
+      handleSelectCurrent,
+      handleBack,
+    ]
+  );
 
   const isLegacy = activeProfile === 'LEGACY_LITE';
 
@@ -1462,6 +1576,20 @@ export default function App() {
             <span className="text-[10px] text-zinc-300 dark:text-zinc-400 font-sans hidden sm:inline">[L]</span>
           </button>
 
+          {/* Voice Command Mic */}
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playSelect();
+              setShowVoiceModal(true);
+            }}
+            className="p-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-amber-400 border border-zinc-950 dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 dark:border-amber-400 transition-colors"
+            title="Voice Command Mic [K]"
+            aria-label="Voice Command Mic"
+          >
+            <Mic className="w-4 h-4" />
+          </button>
+
           {/* TV Settings */}
           <button
             onClick={() => {
@@ -1610,6 +1738,7 @@ export default function App() {
         onOpenStreamScout={openStreamScoutWithGate}
         onOpenMediaCommons={openMediaCommonsWithGate}
         onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenVoice={() => setShowVoiceModal(true)}
         soundFxEnabled={soundFxEnabled}
         onToggleSoundFx={handleToggleSoundFx}
         isSpeaking={isSpeaking}
@@ -1677,6 +1806,14 @@ export default function App() {
         isOpen={showPlayReviewModal}
         onClose={() => setShowPlayReviewModal(false)}
         language={currentLanguage}
+      />
+
+      {/* Voice Command Microphone Overlay */}
+      <VoiceControlOverlay
+        isOpen={showVoiceModal}
+        onClose={() => setShowVoiceModal(false)}
+        language={currentLanguage}
+        onExecuteTranscript={handleExecuteVoiceCommand}
       />
 
       {/* Unified TV Settings Modal */}
