@@ -24,6 +24,7 @@ import {
   X
 } from 'lucide-react';
 import {
+  CursorSettings,
   DeviceProfile,
   ProfileOverride,
   HardwareMetrics,
@@ -81,6 +82,7 @@ import { StreamScoutView } from './components/StreamScoutView';
 import { MediaCommonsView } from './components/MediaCommonsView';
 import { SettingsModal } from './components/SettingsModal';
 import { VoiceControlOverlay } from './components/VoiceControlOverlay';
+import { TvCursor } from './components/TvCursor';
 import { parseVoiceCommand } from './services/voiceCommands';
 
 const CATEGORIES: NewsCategory[] = [
@@ -226,6 +228,30 @@ export default function App() {
   const [weatherLocation, setWeatherLocation] = useState<WeatherLocation>(() =>
     getSavedWeatherLocation()
   );
+  const [cursorSettings, setCursorSettings] = useState<CursorSettings>(() => {
+    try {
+      const raw = localStorage.getItem('newsrule_cursor_settings_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CursorSettings>;
+        const speed =
+          typeof parsed.speed === 'number' && Number.isFinite(parsed.speed)
+            ? Math.min(Math.max(parsed.speed, 0.5), 2.5)
+            : 1.0;
+        const size =
+          parsed.size === 'small' || parsed.size === 'medium' || parsed.size === 'large'
+            ? parsed.size
+            : 'medium';
+        return {
+          enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+          speed,
+          size,
+        };
+      }
+    } catch {
+      // Storage ignore
+    }
+    return { enabled: true, speed: 1.0, size: 'medium' };
+  });
   const [parentalControls, setParentalControls] = useState<ParentalControlSettings>(() => {
     try {
       const raw = localStorage.getItem('newsrule_parental_controls');
@@ -476,6 +502,20 @@ export default function App() {
     saveWeatherLocation(loc);
   }, []);
 
+  const handleChangeCursorSettings = useCallback((next: CursorSettings) => {
+    const safeNext: CursorSettings = {
+      enabled: Boolean(next.enabled),
+      speed: Math.min(Math.max(Math.round(next.speed * 10) / 10, 0.5), 2.5),
+      size: next.size === 'small' || next.size === 'large' ? next.size : 'medium',
+    };
+    setCursorSettings(safeNext);
+    try {
+      localStorage.setItem('newsrule_cursor_settings_v1', JSON.stringify(safeNext));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
   const handleChangeParentalControls = useCallback((next: ParentalControlSettings) => {
     setParentalControls(next);
     try {
@@ -531,6 +571,7 @@ export default function App() {
     handleChangeTimeZone('auto');
     handleChangeTempUnit('C');
     handleChangeWeatherLocation(DEFAULT_WEATHER_LOCATION);
+    handleChangeCursorSettings({ enabled: true, speed: 1.0, size: 'medium' });
     handleChangeParentalControls({
       enabled: false,
       pin: '',
@@ -557,6 +598,7 @@ export default function App() {
     handleChangeTimeZone,
     handleChangeTempUnit,
     handleChangeWeatherLocation,
+    handleChangeCursorSettings,
     handleChangeParentalControls,
   ]);
 
@@ -1339,6 +1381,9 @@ export default function App() {
           : 'bg-white dark:bg-[#08080a] font-sans'
       }`}
     >
+      {/* Custom Configurable TV Pointer Cursor */}
+      <TvCursor settings={cursorSettings} theme={theme} />
+
       {/* Broadcast Startup Intro Animation */}
       <StartupAnimation
         isOpen={showStartup}
@@ -1853,6 +1898,8 @@ export default function App() {
         onChangeTempUnit={handleChangeTempUnit}
         weatherLocation={weatherLocation}
         onChangeWeatherLocation={handleChangeWeatherLocation}
+        cursorSettings={cursorSettings}
+        onChangeCursorSettings={handleChangeCursorSettings}
         parentalControls={parentalControls}
         onChangeParentalControls={handleChangeParentalControls}
         screensaverTimeoutSec={screensaverTimeoutSec}

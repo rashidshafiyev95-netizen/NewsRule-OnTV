@@ -207,4 +207,7 @@ html.reduce-motion-ui *::after {
   transition-duration: 0.01ms !important;
 }
 
-
+html.custom-tv-cursor-active,
+html.custom-tv-cursor-active * {
+  cursor: none !important;
+}

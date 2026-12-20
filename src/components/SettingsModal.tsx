@@ -10,6 +10,7 @@ import {
   MapPin,
   Monitor,
   MoonStar,
+  MousePointer2,
   Radio,
   RotateCcw,
   Search,
@@ -29,6 +30,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CursorSettings,
+  CursorSize,
   DeviceProfile,
   HardwareMetrics,
   MediaCommonsItem,
@@ -98,6 +101,8 @@ interface SettingsModalProps {
   onChangeTempUnit: (unit: TemperatureUnit) => void;
   weatherLocation: WeatherLocation;
   onChangeWeatherLocation: (loc: WeatherLocation) => void;
+  cursorSettings: CursorSettings;
+  onChangeCursorSettings: (next: CursorSettings) => void;
   parentalControls: ParentalControlSettings;
   onChangeParentalControls: (next: ParentalControlSettings) => void;
   screensaverTimeoutSec: number;
@@ -212,6 +217,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeTempUnit,
   weatherLocation,
   onChangeWeatherLocation,
+  cursorSettings,
+  onChangeCursorSettings,
   parentalControls,
   onChangeParentalControls,
   screensaverTimeoutSec,
@@ -522,6 +529,140 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onToggleReduceMotion(!reduceMotion);
                     }}
                   />
+                </div>
+
+                {/* TV Cursor / Air Mouse Controls */}
+                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-bold font-display flex items-center gap-2">
+                        <MousePointer2 className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                        <span>TV Pointer Cursor</span>
+                      </div>
+                      <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                        High-contrast custom arrow with adjustable speed and size
+                      </div>
+                    </div>
+                    <SwitchControl
+                      checked={cursorSettings.enabled}
+                      label="TV Pointer Cursor"
+                      onToggle={() => {
+                        soundFx.playToggleMode();
+                        onChangeCursorSettings({
+                          ...cursorSettings,
+                          enabled: !cursorSettings.enabled,
+                        });
+                      }}
+                    />
+                  </div>
+
+                  {cursorSettings.enabled && (
+                    <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-800 space-y-4">
+                      {/* Cursor Speed */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                          <span className="font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                            Cursor Speed
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundFx.playFocus();
+                                const next = Math.max(0.5, Math.round((cursorSettings.speed - 0.1) * 10) / 10);
+                                onChangeCursorSettings({ ...cursorSettings, speed: next });
+                              }}
+                              className="w-6 h-6 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-bold hover:border-amber-500"
+                              aria-label="Decrease cursor speed"
+                            >
+                              -
+                            </button>
+                            <span className="w-12 text-center font-bold text-amber-800 dark:text-amber-400 tabular-nums">
+                              {cursorSettings.speed.toFixed(1)}x
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundFx.playFocus();
+                                const next = Math.min(2.5, Math.round((cursorSettings.speed + 0.1) * 10) / 10);
+                                onChangeCursorSettings({ ...cursorSettings, speed: next });
+                              }}
+                              className="w-6 h-6 rounded border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 font-bold hover:border-amber-500"
+                              aria-label="Increase cursor speed"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-2 font-mono text-xs">
+                          {(
+                            [
+                              { label: 'Slow 0.6x', value: 0.6 },
+                              { label: 'Normal 1.0x', value: 1.0 },
+                              { label: 'Fast 1.5x', value: 1.5 },
+                              { label: 'Turbo 2.0x', value: 2.0 },
+                            ] as const
+                          ).map((preset) => {
+                            const active = Math.abs(cursorSettings.speed - preset.value) < 0.05;
+                            return (
+                              <button
+                                key={preset.value}
+                                type="button"
+                                onClick={() => {
+                                  soundFx.playFocus();
+                                  onChangeCursorSettings({ ...cursorSettings, speed: preset.value });
+                                }}
+                                className={`py-2 px-1.5 rounded-lg border font-bold transition-colors ${
+                                  active
+                                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                                    : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Cursor Size */}
+                      <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
+                        <div className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                          Cursor Size
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+                          {(
+                            [
+                              { id: 'small' as CursorSize, label: 'Small', iconClass: 'w-3.5 h-3.5' },
+                              { id: 'medium' as CursorSize, label: 'Medium', iconClass: 'w-5 h-5' },
+                              { id: 'large' as CursorSize, label: 'Large', iconClass: 'w-6 h-6' },
+                            ]
+                          ).map((opt) => {
+                            const active = cursorSettings.size === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  soundFx.playFocus();
+                                  onChangeCursorSettings({ ...cursorSettings, size: opt.id });
+                                }}
+                                className={`py-2.5 px-3 rounded-lg border font-bold flex items-center justify-center gap-2 transition-colors ${
+                                  active
+                                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                                    : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                                }`}
+                              >
+                                <MousePointer2 className={opt.iconClass} />
+                                <span>{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Privacy Curtain & Forensic Watermark */}

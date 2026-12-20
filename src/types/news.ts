@@ -170,3 +170,11 @@ export interface WeatherReport {
   isLive?: boolean;
   updatedAt?: string;
 }
+
+export type CursorSize = 'small' | 'medium' | 'large';
+
+export interface CursorSettings {
+  enabled: boolean;
+  speed: number; // 0.5x to 2.5x sensitivity multiplier
+  size: CursorSize;
+}
