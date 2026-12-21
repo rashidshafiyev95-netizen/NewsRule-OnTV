@@ -43,7 +43,7 @@ export function parseVoiceCommand(
 
   // 1. Weather + optional city/country extraction ("weather in Tokyo", "forecast London", "Tokyo weather")
   const weatherInMatch = text.match(
-    /(?:weather|forecast|temperature|temp)\s+(?:in|for|at|of)\s+(.+)/i
+    /\b(?:weather|forecast|temperature|temp)\s+(?:in|for|at|of)\s+(.+)/i
   );
   if (weatherInMatch && weatherInMatch[1]?.trim()) {
     const query = weatherInMatch[1].trim();
@@ -130,8 +130,12 @@ export function parseVoiceCommand(
   if (/\b(screensaver|screen saver|sleep mode|black screen|burn in)\b/.test(text)) {
     return { action: { type: 'openModal', modal: 'screensaver' }, label: 'Starting Screensaver' };
   }
-  if (/\b(settings|preferences|options|config|menu settings)\b/.test(text)) {
-    return { action: { type: 'openModal', modal: 'settings' }, label: 'Opening Settings' };
+  const isNewsUpdatePhrase = /\b(breaking|latest|news|live|world|market|sports)\s+updates?\b/.test(text);
+  if (
+    !isNewsUpdatePhrase &&
+    /\b(settings|preferences|options|config|menu settings|support|check for updates|current update|software update|updates|update app|device info|app version|version|smart box)\b/.test(text)
+  ) {
+    return { action: { type: 'openModal', modal: 'settings' }, label: 'Opening Settings & Support' };
   }
   if (/\b(language|languages|translate|translator)\b/.test(text)) {
     return { action: { type: 'openModal', modal: 'language' }, label: 'Opening Language Picker' };
@@ -149,9 +153,14 @@ export function parseVoiceCommand(
     return { action: { type: 'openModal', modal: 'startup' }, label: 'Replaying Startup Screen' };
   }
 
-  // 7. Categories
+  // 7. Categories (word-boundary match so "ai" does not match "email", "main", "wait", etc.)
   for (const entry of CATEGORY_PATTERNS) {
-    if (entry.terms.some((term) => text.includes(term))) {
+    if (
+      entry.terms.some((term) => {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return new RegExp(`\\b${escaped}\\b`, 'i').test(text);
+      })
+    ) {
       return {
         action: { type: 'category', category: entry.category },
         label: `Category → ${entry.category}`,

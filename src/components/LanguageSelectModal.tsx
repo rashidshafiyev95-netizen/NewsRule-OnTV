@@ -165,7 +165,7 @@ export const LanguageSelectModal: React.FC<LanguageSelectModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 dark:bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-black/75 dark:bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
       <div
         className="w-full max-w-4xl max-h-[90vh] rounded-2xl border-2 border-zinc-900 dark:border-zinc-800 shadow-2xl flex flex-col select-none bg-white dark:bg-[#111113] text-zinc-950 dark:text-zinc-100"
         style={{ padding: '24px' }}

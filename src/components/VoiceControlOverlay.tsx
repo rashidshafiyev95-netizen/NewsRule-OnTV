@@ -38,7 +38,25 @@ export const VoiceControlOverlay: React.FC<VoiceControlOverlayProps> = ({
 
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onCloseRef = useRef(onClose);
+  const onExecuteTranscriptRef = useRef(onExecuteTranscript);
+  const isMountedRef = useRef<boolean>(true);
   const langMeta = getLanguageMeta(language);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    onExecuteTranscriptRef.current = onExecuteTranscript;
+  }, [onExecuteTranscript]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const stopListening = useCallback(() => {
     if (recognitionRef.current) {
@@ -62,18 +80,19 @@ export const VoiceControlOverlay: React.FC<VoiceControlOverlayProps> = ({
       stopListening();
       setTranscript(trimmed);
       setErrorMessage(null);
-      const feedback = await onExecuteTranscript(trimmed);
+      const feedback = await onExecuteTranscriptRef.current(trimmed);
+      if (!isMountedRef.current) return;
       setStatusMessage(feedback);
       soundFx.playSelect();
 
       if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
       if (!feedback.startsWith('Command not recognized')) {
         closeTimerRef.current = setTimeout(() => {
-          onClose();
+          onCloseRef.current();
         }, 950);
       }
     },
-    [onClose, onExecuteTranscript, stopListening]
+    [stopListening]
   );
 
   const startListening = useCallback(() => {
@@ -180,7 +199,7 @@ export const VoiceControlOverlay: React.FC<VoiceControlOverlayProps> = ({
         e.preventDefault();
         e.stopPropagation();
         soundFx.playBack();
-        onClose();
+        onCloseRef.current();
       } else if (
         (e.key === 'k' || e.key === 'K') &&
         !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
@@ -188,7 +207,7 @@ export const VoiceControlOverlay: React.FC<VoiceControlOverlayProps> = ({
         e.preventDefault();
         e.stopPropagation();
         soundFx.playBack();
-        onClose();
+        onCloseRef.current();
       }
     };
 
@@ -201,7 +220,7 @@ export const VoiceControlOverlay: React.FC<VoiceControlOverlayProps> = ({
         closeTimerRef.current = null;
       }
     };
-  }, [isOpen, onClose, startListening, stopListening]);
+  }, [isOpen, startListening, stopListening]);
 
   if (!isOpen) return null;
 

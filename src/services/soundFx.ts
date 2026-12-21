@@ -5,6 +5,7 @@
 class SoundService {
   private ctx: AudioContext | null = null;
   private startupCleanup: (() => void) | null = null;
+  private setupMusicCleanup: (() => void) | null = null;
   public enabled: boolean = (() => {
     if (typeof window === 'undefined') return true;
     try {
@@ -18,6 +19,7 @@ class SoundService {
     this.enabled = val;
     if (!val) {
       this.stopStartupAmbience();
+      this.stopSetupMusic();
     }
     try {
       localStorage.setItem('newsrule_sound_fx', String(val));
@@ -180,6 +182,207 @@ class SoundService {
       const fn = this.startupCleanup;
       this.startupCleanup = null;
       fn();
+    }
+  }
+
+  /**
+   * Plays a calm, serene looping ambient music bed for the first-time setup screen:
+   * warm low-pass filtered Cmaj9 -> Am9 -> Fmaj7 -> G6sus4 pad with soft bell shimmer.
+   * Returns true if playback started and audio context is running.
+   */
+  public async startSetupMusic(): Promise<boolean> {
+    if (!this.enabled) return false;
+    try {
+      this.stopSetupMusic();
+      this.initCtx();
+      if (!this.ctx) return false;
+
+      if (this.ctx.state === 'suspended') {
+        try {
+          await this.ctx.resume();
+        } catch {
+          return false;
+        }
+      }
+
+      if (this.ctx.state !== 'running') {
+        return false;
+      }
+
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+
+      const masterGain = ctx.createGain();
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(1, now + 1.4);
+
+      const masterFilter = ctx.createBiquadFilter();
+      masterFilter.type = 'lowpass';
+      masterFilter.frequency.setValueAtTime(620, now);
+      masterFilter.Q.setValueAtTime(0.5, now);
+
+      masterFilter.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      // Gentle 4-chord calm progression (each chord plays 6s)
+      const chords: Array<{ pad: number[]; shimmer: number[] }> = [
+        { pad: [130.81, 196.0, 246.94, 293.66], shimmer: [523.25, 659.25] }, // Cmaj9
+        { pad: [110.0, 164.81, 196.0, 246.94], shimmer: [493.88, 587.33] }, // Am9
+        { pad: [87.31, 130.81, 174.61, 220.0], shimmer: [440.0, 523.25] }, // Fmaj7
+        { pad: [98.0, 146.83, 196.0, 261.63], shimmer: [392.0, 587.33] }, // G6sus4
+      ];
+
+      let chordIndex = 0;
+      let stopped = false;
+      const activeOscs = new Set<OscillatorNode>();
+
+      const playNextChord = () => {
+        if (stopped || ctx.state !== 'running') return;
+        const t = ctx.currentTime;
+        const chord = chords[chordIndex % chords.length];
+        chordIndex += 1;
+
+        // Soft warm pad tones
+        chord.pad.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = i === 0 ? 'sine' : 'triangle';
+          osc.frequency.setValueAtTime(freq, t);
+
+          const peak = i === 0 ? 0.032 : 0.015;
+          gain.gain.setValueAtTime(0.0001, t);
+          gain.gain.linearRampToValueAtTime(peak, t + 1.8);
+          gain.gain.setValueAtTime(peak * 0.9, t + 4.4);
+          gain.gain.exponentialRampToValueAtTime(0.0001, t + 6.8);
+
+          osc.connect(gain);
+          gain.connect(masterFilter);
+          activeOscs.add(osc);
+          osc.onended = () => {
+            activeOscs.delete(osc);
+            try {
+              osc.disconnect();
+              gain.disconnect();
+            } catch {
+              // Ignore disconnect errors
+            }
+          };
+          osc.start(t);
+          osc.stop(t + 6.9);
+        });
+
+        // Delicate ambient bell shimmer notes
+        chord.shimmer.forEach((freq, idx) => {
+          const startAt = t + 1.2 + idx * 2.1;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, startAt);
+
+          gain.gain.setValueAtTime(0.0001, startAt);
+          gain.gain.linearRampToValueAtTime(0.016, startAt + 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 3.2);
+
+          osc.connect(gain);
+          gain.connect(masterFilter);
+          activeOscs.add(osc);
+          osc.onended = () => {
+            activeOscs.delete(osc);
+            try {
+              osc.disconnect();
+              gain.disconnect();
+            } catch {
+              // Ignore disconnect errors
+            }
+          };
+          osc.start(startAt);
+          osc.stop(startAt + 3.3);
+        });
+      };
+
+      playNextChord();
+      const loopTimer = setInterval(playNextChord, 6000);
+
+      let cleaned = false;
+      this.setupMusicCleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        stopped = true;
+        clearInterval(loopTimer);
+        try {
+          const stopAt = ctx.currentTime;
+          masterGain.gain.cancelScheduledValues(stopAt);
+          masterGain.gain.setValueAtTime(Math.max(masterGain.gain.value, 0.0001), stopAt);
+          masterGain.gain.exponentialRampToValueAtTime(0.0001, stopAt + 0.7);
+          setTimeout(() => {
+            activeOscs.forEach((osc) => {
+              try {
+                osc.stop();
+                osc.disconnect();
+              } catch {
+                // Ignore already stopped
+              }
+            });
+            activeOscs.clear();
+            try {
+              masterFilter.disconnect();
+              masterGain.disconnect();
+            } catch {
+              // Ignore disconnect
+            }
+          }, 760);
+        } catch {
+          // Ignore cleanup errors
+        }
+      };
+
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public stopSetupMusic() {
+    if (this.setupMusicCleanup) {
+      const fn = this.setupMusicCleanup;
+      this.setupMusicCleanup = null;
+      fn();
+    }
+  }
+
+  /**
+   * Gentle ascending welcome chime played during the post-setup transition animation.
+   */
+  public playSetupCompleteChime() {
+    if (!this.enabled) return;
+    try {
+      this.initCtx();
+      if (!this.ctx) return;
+      const ctx = this.ctx;
+      const now = ctx.currentTime;
+      const notes = [
+        { freq: 261.63, delay: 0.0, dur: 1.4 }, // C4
+        { freq: 329.63, delay: 0.14, dur: 1.5 }, // E4
+        { freq: 392.0, delay: 0.28, dur: 1.6 }, // G4
+        { freq: 523.25, delay: 0.45, dur: 2.0 }, // C5
+      ];
+      notes.forEach(({ freq, delay, dur }) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + delay);
+
+        gain.gain.setValueAtTime(0.0001, now + delay);
+        gain.gain.linearRampToValueAtTime(0.045, now + delay + 0.08);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + dur + 0.05);
+      });
+    } catch {
+      // Audio autoplay fallback
     }
   }
 

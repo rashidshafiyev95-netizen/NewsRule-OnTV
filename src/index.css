@@ -175,12 +175,48 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   will-change: transform;
 }
 
+@keyframes setupRingExpand {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes setupProgressFill {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-setup-ring {
+  animation: setupRingExpand 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-setup-ring-delay {
+  animation: setupRingExpand 2.2s cubic-bezier(0.22, 1, 0.36, 1) 0.8s infinite;
+}
+
+.animate-setup-progress {
+  transform-origin: left;
+  animation: setupProgressFill 2.2s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-startup-line,
   .animate-startup-reveal,
   .animate-startup-slate,
   .animate-startup-sweep,
   .animate-ambient-drift,
+  .animate-setup-ring,
+  .animate-setup-ring-delay,
+  .animate-setup-progress,
   .animate-marquee {
     animation: none !important;
     transform: none !important;
@@ -196,6 +232,9 @@ html.reduce-motion-ui .animate-startup-reveal,
 html.reduce-motion-ui .animate-startup-slate,
 html.reduce-motion-ui .animate-startup-sweep,
 html.reduce-motion-ui .animate-ambient-drift,
+html.reduce-motion-ui .animate-setup-ring,
+html.reduce-motion-ui .animate-setup-ring-delay,
+html.reduce-motion-ui .animate-setup-progress,
 html.reduce-motion-ui .animate-marquee {
   animation: none !important;
   transform: none !important;

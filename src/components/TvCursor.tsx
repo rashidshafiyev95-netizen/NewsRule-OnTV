@@ -48,13 +48,13 @@ export const TvCursor: React.FC<TvCursorProps> = ({ settings, theme }) => {
 
   // Reset tracking when disabled or speed changes
   useEffect(() => {
+    lastRawRef.current = null;
     if (!settings.enabled) {
       setIsVisible(false);
       setIsHovering(false);
       setIsPressed(false);
-      lastRawRef.current = null;
     }
-  }, [settings.enabled]);
+  }, [settings.enabled, settings.speed]);
 
   useEffect(() => {
     if (!settings.enabled) return;
@@ -84,7 +84,12 @@ export const TvCursor: React.FC<TvCursorProps> = ({ settings, theme }) => {
       const maxX = Math.max(8, window.innerWidth - 6);
       const maxY = Math.max(8, window.innerHeight - 6);
 
-      if (!lastRawRef.current || Math.abs(speed - 1.0) < 0.02) {
+      const draggingSlider =
+        e.buttons !== 0 &&
+        document.activeElement instanceof HTMLInputElement &&
+        document.activeElement.type === 'range';
+
+      if (!lastRawRef.current || Math.abs(speed - 1.0) < 0.02 || draggingSlider) {
         posRef.current.x = e.clientX;
         posRef.current.y = e.clientY;
       } else {
@@ -137,6 +142,12 @@ export const TvCursor: React.FC<TvCursorProps> = ({ settings, theme }) => {
       setIsPressed(false);
     };
 
+    const handleWindowBlur = () => {
+      setIsPressed(false);
+      setIsVisible(false);
+      lastRawRef.current = null;
+    };
+
     // When speed != 1.0, redirect trusted mouse clicks to the element under the visible TV cursor
     const handleClickCapture = (e: MouseEvent) => {
       if (isDispatchingRef.current || !e.isTrusted) return;
@@ -172,6 +183,8 @@ export const TvCursor: React.FC<TvCursorProps> = ({ settings, theme }) => {
     document.addEventListener('mouseleave', handleMouseLeave, { passive: true });
     window.addEventListener('pointerdown', handlePointerDown, { passive: true });
     window.addEventListener('pointerup', handlePointerUp, { passive: true });
+    window.addEventListener('pointercancel', handlePointerUp, { passive: true });
+    window.addEventListener('blur', handleWindowBlur);
     window.addEventListener('click', handleClickCapture, true);
 
     applyTransform(posRef.current.x, posRef.current.y);
@@ -182,6 +195,8 @@ export const TvCursor: React.FC<TvCursorProps> = ({ settings, theme }) => {
       document.removeEventListener('mouseleave', handleMouseLeave);
       window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
+      window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('click', handleClickCapture, true);
     };
   }, [settings.enabled]);

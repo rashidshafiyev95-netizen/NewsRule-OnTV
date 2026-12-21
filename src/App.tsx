@@ -83,6 +83,7 @@ import { MediaCommonsView } from './components/MediaCommonsView';
 import { SettingsModal } from './components/SettingsModal';
 import { VoiceControlOverlay } from './components/VoiceControlOverlay';
 import { TvCursor } from './components/TvCursor';
+import { FirstTimeSetupScreen } from './components/FirstTimeSetupScreen';
 import { parseVoiceCommand } from './services/voiceCommands';
 
 const CATEGORIES: NewsCategory[] = [
@@ -279,6 +280,13 @@ export default function App() {
   const [pendingLockedTarget, setPendingLockedTarget] = useState<'streamscout' | 'mediacommons' | null>(null);
   const [pinPromptInput, setPinPromptInput] = useState<string>('');
   const [pinPromptError, setPinPromptError] = useState<string | null>(null);
+  const [showFirstTimeSetup, setShowFirstTimeSetup] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_setup_completed_v1') !== 'true';
+    } catch {
+      return false;
+    }
+  });
   const [showStartup, setShowStartup] = useState<boolean>(() => {
     try {
       return localStorage.getItem('newsrule_startup_enabled') !== 'false';
@@ -579,6 +587,12 @@ export default function App() {
       lockStreamScout: false,
       lockMediaCommons: false,
     });
+    try {
+      localStorage.removeItem('newsrule_setup_completed_v1');
+    } catch {
+      // Storage ignore
+    }
+    setShowFirstTimeSetup(true);
     speechAnchor.stop();
     soundFx.stopStartupAmbience();
   }, [
@@ -608,6 +622,7 @@ export default function App() {
       screensaverTimeoutSec <= 0 ||
       isScreensaverActive ||
       isAmbientMode ||
+      showFirstTimeSetup ||
       showStartup ||
       showStreamScout ||
       showMediaCommons ||
@@ -638,6 +653,7 @@ export default function App() {
     screensaverTimeoutSec,
     isScreensaverActive,
     isAmbientMode,
+    showFirstTimeSetup,
     showStartup,
     showStreamScout,
     showMediaCommons,
@@ -962,6 +978,7 @@ export default function App() {
 
   const handleSelectCurrent = useCallback(() => {
     if (
+      showFirstTimeSetup ||
       showSettingsModal ||
       showVoiceModal ||
       showTermsModal ||
@@ -994,6 +1011,7 @@ export default function App() {
       });
     }
   }, [
+    showFirstTimeSetup,
     showSettingsModal,
     showVoiceModal,
     showTermsModal,
@@ -1010,6 +1028,7 @@ export default function App() {
   ]);
 
   const handleBack = useCallback(() => {
+    if (showFirstTimeSetup) return;
     if (pendingLockedTarget) {
       setPendingLockedTarget(null);
       return;
@@ -1059,6 +1078,7 @@ export default function App() {
       setFocusedIndex(0);
     }
   }, [
+    showFirstTimeSetup,
     pendingLockedTarget,
     activeArticle,
     showVoiceModal,
@@ -1078,6 +1098,7 @@ export default function App() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
+        showFirstTimeSetup ||
         showStartup ||
         isScreensaverActive ||
         isAmbientMode ||
@@ -1253,6 +1274,7 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    showFirstTimeSetup,
     showStartup,
     isScreensaverActive,
     isAmbientMode,
@@ -1384,9 +1406,44 @@ export default function App() {
       {/* Custom Configurable TV Pointer Cursor */}
       <TvCursor settings={cursorSettings} theme={theme} />
 
+      {/* First-Time Boot Setup Screen (only runs once until completed or factory reset) */}
+      <FirstTimeSetupScreen
+        isOpen={showFirstTimeSetup}
+        onComplete={() => {
+          try {
+            localStorage.setItem('newsrule_setup_completed_v1', 'true');
+          } catch {
+            // Storage ignore
+          }
+          setShowFirstTimeSetup(false);
+        }}
+        language={currentLanguage}
+        onSelectLanguage={handleSelectLanguage}
+        onOpenAllLanguages={() => setShowLanguageModal(true)}
+        isLanguageModalOpen={showLanguageModal}
+        theme={theme}
+        onChangeTheme={(next) => setTheme(next)}
+        profileMode={profileMode}
+        activeProfile={activeProfile}
+        hardwareSpecs={hardwareSpecs}
+        onSelectProfileMode={handleSelectProfileMode}
+        weatherLocation={weatherLocation}
+        onChangeWeatherLocation={handleChangeWeatherLocation}
+        tempUnit={tempUnit}
+        onChangeTempUnit={handleChangeTempUnit}
+        timeFormat={timeFormat}
+        onChangeTimeFormat={handleChangeTimeFormat}
+        timeZone={timeZone}
+        onChangeTimeZone={handleChangeTimeZone}
+        cursorSettings={cursorSettings}
+        onChangeCursorSettings={handleChangeCursorSettings}
+        soundFxEnabled={soundFxEnabled}
+        onToggleSoundFx={handleToggleSoundFx}
+      />
+
       {/* Broadcast Startup Intro Animation */}
       <StartupAnimation
-        isOpen={showStartup}
+        isOpen={showStartup && !showFirstTimeSetup}
         onComplete={handleCompleteStartup}
         language={currentLanguage}
         profile={activeProfile}

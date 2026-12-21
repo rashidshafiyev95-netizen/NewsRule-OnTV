@@ -58,19 +58,31 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
 
   // 2. Anti-Screenshot & Anti-Recording key traps (PrintScreen, shortcuts)
   useEffect(() => {
+    let blurTimer: ReturnType<typeof setTimeout> | null = null;
+    let alertTimer: ReturnType<typeof setTimeout> | null = null;
+
     const triggerViolation = (msg: string) => {
       soundFx.playSecurityAlert();
       setViolationAlert(msg);
       // Flash screen momentarily
       setIsWindowBlurred(true);
-      setTimeout(() => {
+      if (blurTimer) clearTimeout(blurTimer);
+      blurTimer = setTimeout(() => {
         setIsWindowBlurred(false);
+        blurTimer = null;
       }, 1400);
 
-      const timer = setTimeout(() => {
+      if (alertTimer) clearTimeout(alertTimer);
+      alertTimer = setTimeout(() => {
         setViolationAlert(null);
+        alertTimer = null;
       }, 5000);
-      return () => clearTimeout(timer);
+    };
+
+    const isEditableOrClipboardTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      if (target.closest('[data-nr-clipboard="true"]')) return true;
+      return Boolean(target.closest('input, textarea, [contenteditable="true"]'));
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -106,11 +118,13 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
     };
 
     const handleCopy = (e: ClipboardEvent) => {
+      if (isEditableOrClipboardTarget(e.target)) return;
       e.preventDefault();
       triggerViolation('ANTI-COPY: Text clipboard copying is disabled under NewsRule Proprietary Content Policy.');
     };
 
     const handleContextMenu = (e: MouseEvent) => {
+      if (isEditableOrClipboardTarget(e.target)) return;
       e.preventDefault();
       triggerViolation('PROTECTED FEED: Context menu and media extraction are disabled.');
     };
@@ -129,6 +143,8 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
     document.addEventListener('contextmenu', handleContextMenu);
 
     return () => {
+      if (blurTimer) clearTimeout(blurTimer);
+      if (alertTimer) clearTimeout(alertTimer);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       document.removeEventListener('copy', handleCopy);
@@ -199,7 +215,7 @@ export const SecurityShield: React.FC<SecurityShieldProps> = ({
 
       {/* Security Violation HUD Toast */}
       {violationAlert && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[90%] bg-red-950/90 border border-red-500/80 rounded-xl p-4 shadow-2xl backdrop-blur-md text-white animate-in slide-in-from-top duration-300 flex items-start gap-3.5 select-none">
+        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[120] max-w-xl w-[90%] bg-red-950/90 border border-red-500/80 rounded-xl p-4 shadow-2xl backdrop-blur-md text-white animate-in slide-in-from-top duration-300 flex items-start gap-3.5 select-none">
           <div className="p-2 rounded-lg bg-red-600/30 text-red-300 shrink-0">
             <ShieldAlert className="w-5 h-5 animate-bounce" />
           </div>

@@ -178,3 +178,41 @@ export interface CursorSettings {
   speed: number; // 0.5x to 2.5x sensitivity multiplier
   size: CursorSize;
 }
+
+export type HostDeviceKind =
+  | 'SMART_TV'
+  | 'EXTERNAL_SMART_BOX'
+  | 'DESKTOP'
+  | 'MOBILE_TABLET';
+
+export type HostOverrideMode = 'AUTO' | 'SMART_TV' | 'EXTERNAL_SMART_BOX';
+
+export interface HostEnvironmentReport {
+  kind: HostDeviceKind;
+  detectedKind: HostDeviceKind;
+  label: string;
+  detectedModel?: string;
+  summary: string;
+  confidence: 'high' | 'medium' | 'low';
+  signals: string[];
+  manualOverride: HostOverrideMode;
+  checkedAt: string;
+}
+
+export interface AppReleaseEntry {
+  version: string;
+  date: string;
+  title: string;
+  highlights: string[];
+}
+
+export interface AppVersionInfo {
+  currentVersion: string;
+  latestVersion: string;
+  buildDate: string;
+  buildChannel: 'Stable' | 'Beta';
+  updateAvailable: boolean;
+  releases: AppReleaseEntry[];
+  checkedAt?: string;
+  online: boolean;
+}

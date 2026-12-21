@@ -18,6 +18,12 @@ import {
   searchMediaCommons,
   validateSafePublicUrl,
 } from './serverMediaCommons';
+import {
+  APP_RELEASES,
+  CURRENT_APP_VERSION,
+  CURRENT_BUILD_CHANNEL,
+  CURRENT_BUILD_DATE,
+} from './src/services/deviceEnvironment';
 
 dotenv.config();
 
@@ -28,6 +34,21 @@ const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json());
+
+/**
+ * App Version, Current Update & Release Notes endpoint
+ */
+app.get('/api/app/version', (_req, res) => {
+  return res.json({
+    currentVersion: CURRENT_APP_VERSION,
+    latestVersion: CURRENT_APP_VERSION,
+    buildDate: CURRENT_BUILD_DATE,
+    buildChannel: CURRENT_BUILD_CHANNEL,
+    updateAvailable: false,
+    releases: APP_RELEASES,
+    serverUptimeSec: Math.round(process.uptime()),
+  });
+});
 
 /**
  * 102-Language UI Translation Bundle endpoint:

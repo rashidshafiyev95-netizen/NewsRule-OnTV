@@ -6,6 +6,7 @@ import {
   EyeOff,
   Globe,
   HardDrive,
+  LifeBuoy,
   Lock,
   MapPin,
   Monitor,
@@ -62,8 +63,17 @@ import {
 } from '../services/weatherLocations';
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
+import { CURRENT_APP_VERSION } from '../services/deviceEnvironment';
+import { SupportUpdatesPanel } from './SupportUpdatesPanel';
 
-type SettingsTab = 'general' | 'display' | 'language' | 'parental' | 'audio' | 'system';
+type SettingsTab =
+  | 'general'
+  | 'display'
+  | 'language'
+  | 'parental'
+  | 'audio'
+  | 'system'
+  | 'support';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -354,6 +364,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'parental', label: t.settingsParentalTab, icon: <Lock className="w-4 h-4" /> },
     { id: 'audio', label: t.settingsAudioTab, icon: <Volume2 className="w-4 h-4" /> },
     { id: 'system', label: t.settingsSystemTab, icon: <Cpu className="w-4 h-4" /> },
+    { id: 'support', label: 'Support & Updates', icon: <LifeBuoy className="w-4 h-4" /> },
   ];
 
   return (
@@ -373,7 +384,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {t.settingsTitle}
               </h2>
               <p className="text-xs font-mono text-zinc-600 dark:text-zinc-400">
-                {t.appName} TV · {langMeta.nativeLabel} · {regionEdition} ·{' '}
+                {t.appName} TV · v{CURRENT_APP_VERSION} · {langMeta.nativeLabel} · {regionEdition} ·{' '}
                 {activeProfile === 'LEGACY_LITE' ? t.oldTvLite : t.smartTv4k}
               </p>
             </div>
@@ -1662,6 +1673,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
               </div>
+            )}
+
+            {activeTab === 'support' && (
+              <SupportUpdatesPanel
+                language={language}
+                hardwareSpecs={hardwareSpecs}
+                activeProfile={activeProfile}
+                timeZone={timeZone}
+                onCloseModal={onClose}
+                onOpenDiagnostics={onOpenDiagnostics}
+                onOpenSecurity={onOpenSecurity}
+                onOpenTerms={onOpenTerms}
+                onOpenPlayReview={onOpenPlayReview}
+              />
             )}
           </div>
         </div>
