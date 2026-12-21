@@ -24,6 +24,9 @@ import {
 import { AppLanguage, getLanguageMeta, getTranslations } from '../services/i18n';
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
+import { FeatureWelcomeScreen } from './FeatureWelcomeScreen';
+
+const STREAMSCOUT_WELCOME_KEY = 'newsrule_streamscout_welcomed_v1';
 
 interface StreamScoutViewProps {
   isOpen: boolean;
@@ -62,10 +65,37 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
   const [needsPlayClick, setNeedsPlayClick] = useState<boolean>(false);
   const [probeResult, setProbeResult] = useState<StreamProbeResult | null>(null);
   const [isProbing, setIsProbing] = useState<boolean>(false);
+  const [showWelcome, setShowWelcome] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STREAMSCOUT_WELCOME_KEY) !== 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+
+  const dismissWelcome = useCallback(() => {
+    try {
+      localStorage.setItem(STREAMSCOUT_WELCOME_KEY, 'true');
+    } catch {
+      // Storage ignore
+    }
+    setShowWelcome(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    try {
+      if (localStorage.getItem(STREAMSCOUT_WELCOME_KEY) !== 'true') {
+        setShowWelcome(true);
+      }
+    } catch {
+      // Storage ignore
+    }
+  }, [isOpen]);
 
   const t = getTranslations(language);
   const langMeta = getLanguageMeta(language);
@@ -102,7 +132,7 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
 
   // Attach HLS.js or native HTML5 playback whenever activeChannel or relay mode changes
   useEffect(() => {
-    if (!isOpen || !activeChannel) return;
+    if (!isOpen || showWelcome || !activeChannel) return;
     const video = videoRef.current;
     if (!video) return;
 
@@ -188,7 +218,7 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
         hlsRef.current = null;
       }
     };
-  }, [isOpen, activeChannel, useRelayProxy, isLegacy]);
+  }, [isOpen, showWelcome, activeChannel, useRelayProxy, isLegacy]);
 
   useEffect(() => {
     if (videoRef.current) {
@@ -231,6 +261,13 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
         e.stopPropagation();
         soundFx.playBack();
         onClose();
+      } else if (showWelcome && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        e.stopPropagation();
+        soundFx.playSelect();
+        dismissWelcome();
+      } else if (showWelcome) {
+        return;
       } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
         e.preventDefault();
         e.stopPropagation();
@@ -244,7 +281,7 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
 
     window.addEventListener('keydown', handleKey, true);
     return () => window.removeEventListener('keydown', handleKey, true);
-  }, [isOpen, handleChannelStep, onClose]);
+  }, [isOpen, showWelcome, dismissWelcome, handleChannelStep, onClose]);
 
   const handleTuneCustomStream = (e: React.FormEvent) => {
     e.preventDefault();
@@ -278,6 +315,37 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
         isLegacy ? 'font-mono' : 'font-sans'
       }`}
     >
+      {showWelcome && (
+        <FeatureWelcomeScreen
+          dir={langMeta.dir}
+          title={t.streamScoutTitle}
+          subtitle="Live Broadcast Tuner · Public HLS Streams"
+          description="Discover and tune live public news, science, weather, documentary, and culture channels from around the world right inside NewsRule TV."
+          badgeIcon={<Tv className="w-8 h-8 text-amber-700 dark:text-amber-400" />}
+          accentClass="text-amber-700 dark:text-amber-400"
+          ctaLabel="Start Watching StreamScout TV"
+          shortcutHint="Press [Enter] to tune in · [Esc] to exit"
+          highlights={[
+            {
+              icon: <Radio className="w-4 h-4 text-amber-700 dark:text-amber-400" />,
+              title: 'Live Global Channels',
+              description: 'Browse verified open streams by category or zap up and down with remote arrows.',
+            },
+            {
+              icon: <Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />,
+              title: 'Signal Probe & Relay',
+              description: 'Check live latency and stream health, with automatic HLS relay fallback when needed.',
+            },
+            {
+              icon: <Search className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />,
+              title: 'Custom Stream URLs',
+              description: 'Paste any public .m3u8 broadcast link to probe and watch it on the big screen.',
+            },
+          ]}
+          onStart={dismissWelcome}
+          onClose={onClose}
+        />
+      )}
       {/* Top StreamScout Broadcast Bar */}
       <header className="px-6 lg:px-10 py-3.5 border-b border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3">

@@ -589,6 +589,8 @@ export default function App() {
     });
     try {
       localStorage.removeItem('newsrule_setup_completed_v1');
+      localStorage.removeItem('newsrule_mediacommons_welcomed_v1');
+      localStorage.removeItem('newsrule_streamscout_welcomed_v1');
     } catch {
       // Storage ignore
     }

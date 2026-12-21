@@ -22,6 +22,9 @@ import { AppLanguage, getLanguageMeta, getTranslations } from '../services/i18n'
 import { AIStudioClient } from '../services/aiStudioClient';
 import { speechAnchor } from '../services/speechAnchor';
 import { soundFx } from '../services/soundFx';
+import { FeatureWelcomeScreen } from './FeatureWelcomeScreen';
+
+const MEDIACOMMONS_WELCOME_KEY = 'newsrule_mediacommons_welcomed_v1';
 
 interface MediaCommonsViewProps {
   isOpen: boolean;
@@ -65,7 +68,34 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
   const [isSpeakingItem, setIsSpeakingItem] = useState<boolean>(false);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [needsPlayClick, setNeedsPlayClick] = useState<boolean>(false);
+  const [showWelcome, setShowWelcome] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(MEDIACOMMONS_WELCOME_KEY) !== 'true';
+    } catch {
+      return false;
+    }
+  });
   const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  const dismissWelcome = useCallback(() => {
+    try {
+      localStorage.setItem(MEDIACOMMONS_WELCOME_KEY, 'true');
+    } catch {
+      // Storage ignore
+    }
+    setShowWelcome(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    try {
+      if (localStorage.getItem(MEDIACOMMONS_WELCOME_KEY) !== 'true') {
+        setShowWelcome(true);
+      }
+    } catch {
+      // Storage ignore
+    }
+  }, [isOpen]);
 
   const t = getTranslations(language);
   const langMeta = getLanguageMeta(language);
@@ -88,7 +118,7 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
   useEffect(() => {
     setVideoError(null);
     setNeedsPlayClick(false);
-    if (!isOpen || !selectedItem || selectedItem.mediaType !== 'video') return;
+    if (!isOpen || showWelcome || !selectedItem || selectedItem.mediaType !== 'video') return;
     const vid = videoRef.current;
     if (!vid) return;
 
@@ -99,7 +129,7 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
         setNeedsPlayClick(true);
       });
     });
-  }, [isOpen, selectedItem?.id, selectedItem?.mediaType]);
+  }, [isOpen, showWelcome, selectedItem?.id, selectedItem?.mediaType]);
 
   // Sync local speaking indicator cleanly with speechAnchor
   useEffect(() => {
@@ -128,6 +158,13 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
         setIsSpeakingItem(false);
         soundFx.playBack();
         onClose();
+      } else if (showWelcome && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        e.stopPropagation();
+        soundFx.playSelect();
+        dismissWelcome();
+      } else if (showWelcome) {
+        return;
       } else if ((e.key === 'ArrowDown' || e.key === 'ArrowRight') && items.length > 0) {
         e.preventDefault();
         e.stopPropagation();
@@ -145,7 +182,7 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
 
     window.addEventListener('keydown', handleKey, true);
     return () => window.removeEventListener('keydown', handleKey, true);
-  }, [isOpen, items, selectedItem, onClose]);
+  }, [isOpen, showWelcome, dismissWelcome, items, selectedItem, onClose]);
 
   const handleNarrateItem = () => {
     if (!selectedItem) return;
@@ -176,6 +213,42 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
         isLegacy ? 'font-mono' : 'font-sans'
       }`}
     >
+      {showWelcome && (
+        <FeatureWelcomeScreen
+          dir={langMeta.dir}
+          title={t.mediaCommonsTitle}
+          subtitle="Open Archive · Public Domain & Creative Commons"
+          description="Explore curated high-resolution photography, documentary video clips, and classical audio sourced directly from Wikimedia Commons."
+          badgeIcon={<Library className="w-8 h-8 text-cyan-700 dark:text-cyan-400" />}
+          accentClass="text-cyan-700 dark:text-cyan-400"
+          ctaLabel="Explore MediaCommons"
+          shortcutHint="Press [Enter] to start · [Esc] to exit"
+          highlights={[
+            {
+              icon: <ImageIcon className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />,
+              title: 'Images, Video & Audio',
+              description: 'Filter open-license NASA imagery, world architecture, wildlife footage, and music.',
+            },
+            {
+              icon: <Pin className="w-4 h-4 text-amber-700 dark:text-amber-400" />,
+              title: 'Pin to Ambient Mode',
+              description: 'Save your favorite gallery pieces directly to your full-screen TV Ambient slideshow.',
+            },
+            {
+              icon: <Volume2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />,
+              title: 'Voice Narration Ready',
+              description: 'Have titles, descriptions, and license credits read aloud with one press.',
+            },
+          ]}
+          onStart={dismissWelcome}
+          onClose={() => {
+            speechAnchor.stop();
+            setIsSpeakingItem(false);
+            onClose();
+          }}
+        />
+      )}
+
       {/* Header Bar */}
       <header className="px-6 lg:px-10 py-3.5 border-b border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-950 flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3">
