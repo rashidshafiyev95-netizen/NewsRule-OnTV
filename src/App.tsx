@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   Tv,
   Radio,
@@ -21,6 +22,7 @@ import {
   Lock,
   ShieldAlert,
   Mic,
+  User,
   X
 } from 'lucide-react';
 import {
@@ -80,11 +82,25 @@ import { StartupAnimation } from './components/StartupAnimation';
 import { AmbientMode } from './components/AmbientMode';
 import { StreamScoutView } from './components/StreamScoutView';
 import { MediaCommonsView } from './components/MediaCommonsView';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, SettingsTab } from './components/SettingsModal';
 import { VoiceControlOverlay } from './components/VoiceControlOverlay';
 import { TvCursor } from './components/TvCursor';
 import { FirstTimeSetupScreen } from './components/FirstTimeSetupScreen';
 import { parseVoiceCommand } from './services/voiceCommands';
+import {
+  SyncedUserPreferences,
+  deleteAccountDataAndSignOut,
+  formatAuthErrorMessage,
+  loadUserPreferences,
+  saveUserPreferences,
+  sendPasswordResetForEmail,
+  signInWithEmailAccount,
+  signInWithProvider,
+  signOutAccount,
+  signUpWithEmailAccount,
+  subscribeToAuth,
+} from './services/accountService';
+import type { SignInProviderId } from './lib/firebase';
 
 const CATEGORIES: NewsCategory[] = [
   'All',
@@ -117,7 +133,13 @@ export default function App() {
   const [showLanguageModal, setShowLanguageModal] = useState<boolean>(false);
   const [showPlayReviewModal, setShowPlayReviewModal] = useState<boolean>(false);
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [showVoiceModal, setShowVoiceModal] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [isAccountSyncing, setIsAccountSyncing] = useState<boolean>(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
+  const [accountSyncError, setAccountSyncError] = useState<string | null>(null);
   const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(() => getInitialAppLanguage());
   const [theme, setTheme] = useState<'dark' | 'white-contrast'>(() => {
     try {
@@ -617,6 +639,252 @@ export default function App() {
     handleChangeCursorSettings,
     handleChangeParentalControls,
   ]);
+
+  // Subscribe to Firebase Auth state (optional equal-access accounts)
+  useEffect(() => {
+    const unsubscribe = subscribeToAuth((user) => {
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setLastCloudSyncAt(null);
+        setAccountSyncError(null);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  const getCurrentSyncedPrefs = useCallback((): SyncedUserPreferences => ({
+    language: currentLanguage,
+    theme,
+    profileMode,
+    regionEdition,
+    timeFormat,
+    timeZone,
+    tempUnit,
+    weatherLocation,
+    cursorSettings,
+    textScale,
+    reduceMotion,
+    showTicker,
+    startupEnabled,
+    startupCalmNoise,
+    soundFxEnabled,
+    voiceRate,
+    screensaverTimeoutSec,
+  }), [
+    currentLanguage,
+    theme,
+    profileMode,
+    regionEdition,
+    timeFormat,
+    timeZone,
+    tempUnit,
+    weatherLocation,
+    cursorSettings,
+    textScale,
+    reduceMotion,
+    showTicker,
+    startupEnabled,
+    startupCalmNoise,
+    soundFxEnabled,
+    voiceRate,
+    screensaverTimeoutSec,
+  ]);
+
+  const applySyncedPrefs = useCallback((p: Partial<SyncedUserPreferences>) => {
+    if (p.language) {
+      setCurrentLanguage(p.language);
+      saveAppLanguage(p.language);
+    }
+    if (p.theme === 'dark' || p.theme === 'white-contrast') setTheme(p.theme);
+    if (p.profileMode === 'AUTO' || p.profileMode === 'LEGACY' || p.profileMode === 'MODERN') {
+      setProfileMode(p.profileMode);
+      setManualProfileOverride(p.profileMode);
+    }
+    if (p.regionEdition) handleChangeRegionEdition(p.regionEdition);
+    if (p.timeFormat) handleChangeTimeFormat(p.timeFormat);
+    if (p.timeZone && isValidTimeZone(p.timeZone)) handleChangeTimeZone(p.timeZone);
+    if (p.tempUnit) handleChangeTempUnit(p.tempUnit);
+    if (p.weatherLocation) handleChangeWeatherLocation(p.weatherLocation);
+    if (p.cursorSettings) handleChangeCursorSettings(p.cursorSettings);
+    if (p.textScale) handleChangeTextScale(p.textScale);
+    if (typeof p.reduceMotion === 'boolean') handleToggleReduceMotion(p.reduceMotion);
+    if (typeof p.showTicker === 'boolean') handleToggleTicker(p.showTicker);
+    if (typeof p.startupEnabled === 'boolean') handleToggleStartupEnabled(p.startupEnabled);
+    if (typeof p.startupCalmNoise === 'boolean') handleToggleStartupCalmNoise(p.startupCalmNoise);
+    if (typeof p.soundFxEnabled === 'boolean') handleToggleSoundFx(p.soundFxEnabled);
+    if (typeof p.voiceRate === 'number') handleChangeVoiceRate(p.voiceRate);
+    if (typeof p.screensaverTimeoutSec === 'number') {
+      handleChangeScreensaverTimeout(p.screensaverTimeoutSec);
+    }
+  }, [
+    handleChangeRegionEdition,
+    handleChangeTimeFormat,
+    handleChangeTimeZone,
+    handleChangeTempUnit,
+    handleChangeWeatherLocation,
+    handleChangeCursorSettings,
+    handleChangeTextScale,
+    handleToggleReduceMotion,
+    handleToggleTicker,
+    handleToggleStartupEnabled,
+    handleToggleStartupCalmNoise,
+    handleToggleSoundFx,
+    handleChangeVoiceRate,
+    handleChangeScreensaverTimeout,
+  ]);
+
+  const handleSignInAccount = useCallback(async (providerId: SignInProviderId) => {
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      const user = await signInWithProvider(providerId);
+      setAuthUser(user);
+      const saved = await loadUserPreferences(user);
+      if (saved) {
+        applySyncedPrefs(saved);
+      } else {
+        await saveUserPreferences(user, getCurrentSyncedPrefs());
+      }
+      setLastCloudSyncAt(new Date().toISOString());
+    } catch (err) {
+      const friendly = formatAuthErrorMessage(err, providerId);
+      if (friendly) {
+        setAccountSyncError(friendly);
+      }
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, [applySyncedPrefs, getCurrentSyncedPrefs]);
+
+  const handleEmailSignIn = useCallback(async (email: string, password: string) => {
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      const user = await signInWithEmailAccount(email, password);
+      setAuthUser(user);
+      const saved = await loadUserPreferences(user);
+      if (saved) {
+        applySyncedPrefs(saved);
+      } else {
+        await saveUserPreferences(user, getCurrentSyncedPrefs());
+      }
+      setLastCloudSyncAt(new Date().toISOString());
+    } catch (err) {
+      const friendly = formatAuthErrorMessage(err, 'email');
+      if (friendly) {
+        setAccountSyncError(friendly);
+      }
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, [applySyncedPrefs, getCurrentSyncedPrefs]);
+
+  const handleEmailSignUp = useCallback(async (email: string, password: string, displayName: string) => {
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      const user = await signUpWithEmailAccount(email, password, displayName);
+      setAuthUser(user);
+      await saveUserPreferences(user, getCurrentSyncedPrefs());
+      setLastCloudSyncAt(new Date().toISOString());
+    } catch (err) {
+      const friendly = formatAuthErrorMessage(err, 'email');
+      if (friendly) {
+        setAccountSyncError(friendly);
+      }
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, [getCurrentSyncedPrefs]);
+
+  const handleSendPasswordReset = useCallback(async (email: string) => {
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      await sendPasswordResetForEmail(email);
+    } catch (err) {
+      const friendly = formatAuthErrorMessage(err, 'email');
+      if (friendly) {
+        setAccountSyncError(friendly);
+      }
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, []);
+
+  const handleSignOutAccount = useCallback(async () => {
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      await signOutAccount();
+      setAuthUser(null);
+      setLastCloudSyncAt(null);
+    } catch (err) {
+      setAccountSyncError('Could not sign out right now.');
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, []);
+
+  const handleSavePrefsToCloud = useCallback(async () => {
+    if (!authUser) return;
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      await saveUserPreferences(authUser, getCurrentSyncedPrefs());
+      setLastCloudSyncAt(new Date().toISOString());
+    } catch (err) {
+      setAccountSyncError('Could not save settings to cloud. Check connection and try again.');
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, [authUser, getCurrentSyncedPrefs]);
+
+  const handleLoadPrefsFromCloud = useCallback(async () => {
+    if (!authUser) return;
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      const saved = await loadUserPreferences(authUser);
+      if (saved) {
+        applySyncedPrefs(saved);
+        setLastCloudSyncAt(new Date().toISOString());
+      } else {
+        setAccountSyncError('No saved cloud preferences found yet. Save your current settings first.');
+        throw new Error('No saved preferences');
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message !== 'No saved preferences') {
+        setAccountSyncError('Could not load settings from cloud. Check connection and try again.');
+      }
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, [authUser, applySyncedPrefs]);
+
+  const handleDeleteAccountData = useCallback(async () => {
+    if (!authUser) return;
+    setIsAccountSyncing(true);
+    setAccountSyncError(null);
+    try {
+      await deleteAccountDataAndSignOut(authUser);
+      setAuthUser(null);
+      setLastCloudSyncAt(null);
+    } catch (err) {
+      setAccountSyncError('Could not delete account data right now. Please sign in again and retry.');
+      throw err;
+    } finally {
+      setIsAccountSyncing(false);
+    }
+  }, [authUser]);
 
   // Burn-in screensaver idle monitor (paused during Startup, Ambient Mode, StreamScout, MediaCommons, or Settings)
   useEffect(() => {
@@ -1694,10 +1962,35 @@ export default function App() {
             <Mic className="w-4 h-4" />
           </button>
 
+          {/* Account (Equal-Access Optional Sign-In) */}
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playSelect();
+              setSettingsInitialTab('account');
+              setShowSettingsModal(true);
+            }}
+            className="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-800 transition-colors flex items-center gap-1.5"
+            title={authUser ? `Account: ${authUser.displayName || authUser.email}` : 'Account (Optional Cloud Sync)'}
+            aria-label="Account"
+          >
+            {authUser?.photoURL ? (
+              <img
+                src={authUser.photoURL}
+                alt={authUser.displayName || 'Account'}
+                referrerPolicy="no-referrer"
+                className="w-4 h-4 rounded-full object-cover"
+              />
+            ) : (
+              <User className="w-4 h-4" />
+            )}
+          </button>
+
           {/* TV Settings */}
           <button
             onClick={() => {
               soundFx.playSelect();
+              setSettingsInitialTab('general');
               setShowSettingsModal(true);
             }}
             className="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-amber-400 dark:border-zinc-800 transition-colors"
@@ -1923,7 +2216,24 @@ export default function App() {
       {/* Unified TV Settings Modal */}
       <SettingsModal
         isOpen={showSettingsModal}
-        onClose={() => setShowSettingsModal(false)}
+        onClose={() => {
+          setShowSettingsModal(false);
+          setSettingsInitialTab(undefined);
+        }}
+        initialTab={settingsInitialTab}
+        authUser={authUser}
+        authReady={authReady}
+        isAccountSyncing={isAccountSyncing}
+        lastCloudSyncAt={lastCloudSyncAt}
+        accountSyncError={accountSyncError}
+        onSignIn={handleSignInAccount}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onSendPasswordReset={handleSendPasswordReset}
+        onSignOut={handleSignOutAccount}
+        onSavePrefsToCloud={handleSavePrefsToCloud}
+        onLoadPrefsFromCloud={handleLoadPrefsFromCloud}
+        onDeleteAccountData={handleDeleteAccountData}
         language={currentLanguage}
         onOpenLanguageModal={() => setShowLanguageModal(true)}
         theme={theme}

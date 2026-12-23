@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   Check,
   Clock,
@@ -27,6 +28,7 @@ import {
   Tv,
   Type,
   Unlock,
+  User,
   Volume2,
   X,
 } from 'lucide-react';
@@ -65,9 +67,12 @@ import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
 import { CURRENT_APP_VERSION } from '../services/deviceEnvironment';
 import { SupportUpdatesPanel } from './SupportUpdatesPanel';
+import { AccountPanel } from './AccountPanel';
+import type { SignInProviderId } from '../lib/firebase';
 
-type SettingsTab =
+export type SettingsTab =
   | 'general'
+  | 'account'
   | 'display'
   | 'language'
   | 'parental'
@@ -133,6 +138,20 @@ interface SettingsModalProps {
   onOpenTerms: () => void;
   onOpenPlayReview: () => void;
   onResetDefaults: () => void;
+  initialTab?: SettingsTab;
+  authUser: FirebaseUser | null;
+  authReady: boolean;
+  isAccountSyncing: boolean;
+  lastCloudSyncAt: string | null;
+  accountSyncError: string | null;
+  onSignIn: (providerId: SignInProviderId) => Promise<void>;
+  onEmailSignIn: (email: string, password: string) => Promise<void>;
+  onEmailSignUp: (email: string, password: string, displayName: string) => Promise<void>;
+  onSendPasswordReset: (email: string) => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onSavePrefsToCloud: () => Promise<void>;
+  onLoadPrefsFromCloud: () => Promise<void>;
+  onDeleteAccountData: () => Promise<void>;
 }
 
 const VOICE_SPEED_OPTIONS = [
@@ -249,8 +268,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenTerms,
   onOpenPlayReview,
   onResetDefaults,
+  initialTab,
+  authUser,
+  authReady,
+  isAccountSyncing,
+  lastCloudSyncAt,
+  accountSyncError,
+  onSignIn,
+  onEmailSignIn,
+  onEmailSignUp,
+  onSendPasswordReset,
+  onSignOut,
+  onSavePrefsToCloud,
+  onLoadPrefsFromCloud,
+  onDeleteAccountData,
 }) => {
-  const [activeTab, setActiveTab] = useState<SettingsTab>('general');
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'general');
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
   const [weatherSearch, setWeatherSearch] = useState<string>('');
@@ -359,6 +398,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const tabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'general', label: t.settingsGeneralTab, icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { id: 'account', label: 'Account', icon: <User className="w-4 h-4" /> },
     { id: 'display', label: t.settingsDisplayTab, icon: <Monitor className="w-4 h-4" /> },
     { id: 'language', label: t.settingsLanguageRegionTab, icon: <Globe className="w-4 h-4" /> },
     { id: 'parental', label: t.settingsParentalTab, icon: <Lock className="w-4 h-4" /> },
@@ -1673,6 +1713,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </div>
               </div>
+            )}
+
+            {activeTab === 'account' && (
+              <AccountPanel
+                user={authUser}
+                authReady={authReady}
+                isSyncing={isAccountSyncing}
+                lastSyncedAt={lastCloudSyncAt}
+                syncError={accountSyncError}
+                onSignIn={onSignIn}
+                onEmailSignIn={onEmailSignIn}
+                onEmailSignUp={onEmailSignUp}
+                onSendPasswordReset={onSendPasswordReset}
+                onSignOut={onSignOut}
+                onSaveToCloud={onSavePrefsToCloud}
+                onLoadFromCloud={onLoadPrefsFromCloud}
+                onDeleteAccountData={onDeleteAccountData}
+              />
             )}
 
             {activeTab === 'support' && (

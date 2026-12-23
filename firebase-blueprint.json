@@ -1,0 +1,191 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private account profile for a signed-in NewsRule TV user. Every account receives identical features with no tiers or paid roles.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name shown inside the Account card."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional private user email address from the identity provider, readable only by the account owner."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional avatar URL from the identity provider."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set once on account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated when profile metadata changes."
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Cloud-synced personal TV preferences owned exclusively by one user account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID matching the parent userId."
+        },
+        "language": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "white-contrast"]
+        },
+        "profileMode": {
+          "type": "string",
+          "enum": ["AUTO", "LEGACY", "MODERN"]
+        },
+        "regionEdition": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "timeFormat": {
+          "type": "string",
+          "enum": ["12h", "24h"]
+        },
+        "timeZone": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "tempUnit": {
+          "type": "string",
+          "enum": ["C", "F", "K"]
+        },
+        "weatherLocationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "weatherCity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "weatherCountry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "weatherCountryCode": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "weatherLat": {
+          "type": "number"
+        },
+        "weatherLon": {
+          "type": "number"
+        },
+        "cursorEnabled": {
+          "type": "boolean"
+        },
+        "cursorSpeed": {
+          "type": "number"
+        },
+        "cursorSize": {
+          "type": "string",
+          "enum": ["small", "medium", "large"]
+        },
+        "textScale": {
+          "type": "string",
+          "enum": ["standard", "large"]
+        },
+        "reduceMotion": {
+          "type": "boolean"
+        },
+        "showTicker": {
+          "type": "boolean"
+        },
+        "startupEnabled": {
+          "type": "boolean"
+        },
+        "startupCalmNoise": {
+          "type": "boolean"
+        },
+        "soundFxEnabled": {
+          "type": "boolean"
+        },
+        "voiceRate": {
+          "type": "number"
+        },
+        "screensaverTimeoutSec": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "language",
+        "theme",
+        "profileMode",
+        "regionEdition",
+        "timeFormat",
+        "timeZone",
+        "tempUnit",
+        "weatherLocationId",
+        "weatherCity",
+        "weatherCountry",
+        "weatherLat",
+        "weatherLon",
+        "cursorEnabled",
+        "cursorSpeed",
+        "cursorSize",
+        "textScale",
+        "reduceMotion",
+        "showTicker",
+        "startupEnabled",
+        "startupCalmNoise",
+        "soundFxEnabled",
+        "voiceRate",
+        "screensaverTimeoutSec",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document keyed by Firebase Auth UID. Strictly accessible only to its verified owner."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "Owner-scoped cloud preferences document (prefId = 'settings'). Access requires verified ownership and an existing parent /users/{userId} doc."
+    }
+  }
+}

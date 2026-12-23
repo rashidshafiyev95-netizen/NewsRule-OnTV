@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global security primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider in [
+          'google.com',
+          'facebook.com',
+          'apple.com',
+          'microsoft.com',
+          'yahoo.com',
+          'oidc.samsung',
+          'oidc.yandex',
+          'password'
+        ];
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Schema validator: UserProfile (synced with firebase-blueprint.json)
+    // Intentionally excludes role/tier/plan fields so all accounts are equal.
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && (
+          !('email' in data)
+          || (
+            data.email is string
+            && data.email.size() <= 200
+            && (
+              data.email.size() == 0
+              || ('email' in request.auth.token && data.email == request.auth.token.email)
+            )
+          )
+        )
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Schema validator: UserPreferences (synced with firebase-blueprint.json)
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'language',
+          'theme',
+          'profileMode',
+          'regionEdition',
+          'timeFormat',
+          'timeZone',
+          'tempUnit',
+          'weatherLocationId',
+          'weatherCity',
+          'weatherCountry',
+          'weatherLat',
+          'weatherLon',
+          'cursorEnabled',
+          'cursorSpeed',
+          'cursorSize',
+          'textScale',
+          'reduceMotion',
+          'showTicker',
+          'startupEnabled',
+          'startupCalmNoise',
+          'soundFxEnabled',
+          'voiceRate',
+          'screensaverTimeoutSec',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'language',
+          'theme',
+          'profileMode',
+          'regionEdition',
+          'timeFormat',
+          'timeZone',
+          'tempUnit',
+          'weatherLocationId',
+          'weatherCity',
+          'weatherCountry',
+          'weatherCountryCode',
+          'weatherLat',
+          'weatherLon',
+          'cursorEnabled',
+          'cursorSpeed',
+          'cursorSize',
+          'textScale',
+          'reduceMotion',
+          'showTicker',
+          'startupEnabled',
+          'startupCalmNoise',
+          'soundFxEnabled',
+          'voiceRate',
+          'screensaverTimeoutSec',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.language is string && data.language.size() >= 2 && data.language.size() <= 16
+        && data.theme in ['dark', 'white-contrast']
+        && data.profileMode in ['AUTO', 'LEGACY', 'MODERN']
+        && data.regionEdition is string && data.regionEdition.size() >= 2 && data.regionEdition.size() <= 64
+        && data.timeFormat in ['12h', '24h']
+        && data.timeZone is string && data.timeZone.size() >= 2 && data.timeZone.size() <= 64
+        && data.tempUnit in ['C', 'F', 'K']
+        && data.weatherLocationId is string && data.weatherLocationId.size() >= 1 && data.weatherLocationId.size() <= 120
+        && data.weatherCity is string && data.weatherCity.size() >= 1 && data.weatherCity.size() <= 120
+        && data.weatherCountry is string && data.weatherCountry.size() >= 1 && data.weatherCountry.size() <= 120
+        && (!('weatherCountryCode' in data) || (data.weatherCountryCode is string && data.weatherCountryCode.size() <= 10))
+        && (data.weatherLat is number && data.weatherLat >= -90 && data.weatherLat <= 90)
+        && (data.weatherLon is number && data.weatherLon >= -180 && data.weatherLon <= 180)
+        && data.cursorEnabled is bool
+        && (data.cursorSpeed is number && data.cursorSpeed >= 0.5 && data.cursorSpeed <= 2.5)
+        && data.cursorSize in ['small', 'medium', 'large']
+        && data.textScale in ['standard', 'large']
+        && data.reduceMotion is bool
+        && data.showTicker is bool
+        && data.startupEnabled is bool
+        && data.startupCalmNoise is bool
+        && data.soundFxEnabled is bool
+        && (data.voiceRate is number && data.voiceRate >= 0.5 && data.voiceRate <= 2.0)
+        && (data.screensaverTimeoutSec is number && data.screensaverTimeoutSec >= 0 && data.screensaverTimeoutSec <= 3600)
+        && data.updatedAt is timestamp;
+    }
+
+    // Private user profiles (PII isolated to owner only; list explicitly forbidden)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Cloud-synced user preferences subcollection (Master Gate checks parent doc exists)
+      match /preferences/{prefId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(prefId) && prefId == 'settings';
+        allow list: if false;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(prefId)
+          && prefId == 'settings'
+          && isValidUserPreferences(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(prefId)
+          && prefId == 'settings'
+          && isValidUserPreferences(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'language',
+            'theme',
+            'profileMode',
+            'regionEdition',
+            'timeFormat',
+            'timeZone',
+            'tempUnit',
+            'weatherLocationId',
+            'weatherCity',
+            'weatherCountry',
+            'weatherCountryCode',
+            'weatherLat',
+            'weatherLon',
+            'cursorEnabled',
+            'cursorSpeed',
+            'cursorSize',
+            'textScale',
+            'reduceMotion',
+            'showTicker',
+            'startupEnabled',
+            'startupCalmNoise',
+            'soundFxEnabled',
+            'voiceRate',
+            'screensaverTimeoutSec',
+            'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(prefId) && prefId == 'settings';
+      }
+    }
+  }
+}

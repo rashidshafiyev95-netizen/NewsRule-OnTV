@@ -7,11 +7,22 @@ import {
   HostOverrideMode,
 } from '../types/news';
 
-export const CURRENT_APP_VERSION = '2.4.0';
-export const CURRENT_BUILD_DATE = '2026-12-20';
+export const CURRENT_APP_VERSION = '2.5.0';
+export const CURRENT_BUILD_ID = '2.5.0-20261223-1';
+export const CURRENT_BUILD_DATE = '2026-12-23';
 export const CURRENT_BUILD_CHANNEL: 'Stable' | 'Beta' = 'Stable';
 
 export const APP_RELEASES: AppReleaseEntry[] = [
+  {
+    version: '2.5.0',
+    date: '2026-12-23',
+    title: 'Fair Equal-Access Accounts & Fixed Update Detector',
+    highlights: [
+      'Added optional Google Accounts with cloud-synced preferences — every user and guest gets 100% of features equally.',
+      'Fixed the update detector to compare live version and build IDs against /api/app/version and /version.json.',
+      'Added last-checked history, clear server/offline status reporting, and one-click reload when a new build is ready.',
+    ],
+  },
   {
     version: '2.4.0',
     date: '2026-12-20',
@@ -224,40 +235,231 @@ export function detectHostEnvironment(
   };
 }
 
-export async function checkForAppUpdate(): Promise<AppVersionInfo> {
-  const localFallback: AppVersionInfo = {
-    currentVersion: CURRENT_APP_VERSION,
-    latestVersion: CURRENT_APP_VERSION,
-    buildDate: CURRENT_BUILD_DATE,
-    buildChannel: CURRENT_BUILD_CHANNEL,
-    updateAvailable: false,
-    releases: APP_RELEASES,
-    checkedAt: new Date().toISOString(),
-    online: typeof navigator !== 'undefined' ? navigator.onLine : true,
-  };
+export const LAST_UPDATE_CHECK_KEY = 'newsrule_last_update_check_v1';
 
+export interface LastUpdateCheckRecord {
+  checkedAt: string;
+  latestVersion: string;
+  buildId?: string;
+  status: 'up-to-date' | 'update-available' | 'offline' | 'server-error';
+  source: 'server-api' | 'static-manifest' | 'local-fallback';
+}
+
+export function getLastUpdateCheck(): LastUpdateCheckRecord | null {
+  if (typeof window === 'undefined') return null;
   try {
-    const res = await fetch('/api/app/version', { cache: 'no-store' });
-    if (!res.ok) return localFallback;
-    const data = (await res.json()) as Partial<AppVersionInfo>;
-    const latest = typeof data.latestVersion === 'string' ? data.latestVersion : CURRENT_APP_VERSION;
-    return {
-      currentVersion: CURRENT_APP_VERSION,
-      latestVersion: latest,
-      buildDate: typeof data.buildDate === 'string' ? data.buildDate : CURRENT_BUILD_DATE,
-      buildChannel: data.buildChannel === 'Beta' ? 'Beta' : 'Stable',
-      updateAvailable: compareSemver(latest, CURRENT_APP_VERSION) > 0,
-      releases:
-        Array.isArray(data.releases) && data.releases.length > 0 ? data.releases : APP_RELEASES,
-      checkedAt: new Date().toISOString(),
-      online: true,
-    };
+    const raw = localStorage.getItem(LAST_UPDATE_CHECK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastUpdateCheckRecord>;
+    if (typeof parsed.checkedAt === 'string' && typeof parsed.latestVersion === 'string') {
+      return {
+        checkedAt: parsed.checkedAt,
+        latestVersion: parsed.latestVersion,
+        buildId: typeof parsed.buildId === 'string' ? parsed.buildId : undefined,
+        status:
+          parsed.status === 'update-available' ||
+          parsed.status === 'offline' ||
+          parsed.status === 'server-error'
+            ? parsed.status
+            : 'up-to-date',
+        source:
+          parsed.source === 'server-api' || parsed.source === 'static-manifest'
+            ? parsed.source
+            : 'local-fallback',
+      };
+    }
   } catch {
-    return { ...localFallback, online: false };
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+function saveLastUpdateCheck(record: LastUpdateCheckRecord): void {
+  try {
+    localStorage.setItem(LAST_UPDATE_CHECK_KEY, JSON.stringify(record));
+  } catch {
+    // Ignore storage write errors
   }
 }
 
-function compareSemver(a: string, b: string): number {
+export function clearLastUpdateCheck(): void {
+  try {
+    localStorage.removeItem(LAST_UPDATE_CHECK_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+interface VersionPayload {
+  latestVersion?: string;
+  currentVersion?: string;
+  buildId?: string;
+  buildDate?: string;
+  buildChannel?: 'Stable' | 'Beta';
+  updateAvailable?: boolean;
+  updateReason?: string;
+  releases?: AppReleaseEntry[];
+  source?: 'server-api' | 'static-manifest';
+}
+
+function buildResultFromPayload(
+  data: VersionPayload,
+  source: 'server-api' | 'static-manifest',
+  checkedAt: string
+): AppVersionInfo {
+  const latest =
+    typeof data.latestVersion === 'string' && data.latestVersion.trim()
+      ? data.latestVersion.trim()
+      : typeof data.currentVersion === 'string' && data.currentVersion.trim()
+      ? data.currentVersion.trim()
+      : CURRENT_APP_VERSION;
+  const remoteBuildId =
+    typeof data.buildId === 'string' && data.buildId.trim() ? data.buildId.trim() : undefined;
+
+  const semverDiff = compareSemver(latest, CURRENT_APP_VERSION);
+  const buildIdChanged = Boolean(remoteBuildId && remoteBuildId !== CURRENT_BUILD_ID);
+  const serverFlagged = Boolean(data.updateAvailable);
+
+  const updateAvailable = semverDiff > 0 || buildIdChanged || serverFlagged;
+  let updateReason = data.updateReason;
+  if (!updateReason && updateAvailable) {
+    if (semverDiff > 0) {
+      updateReason = `New version v${latest} is available (installed: v${CURRENT_APP_VERSION}).`;
+    } else if (buildIdChanged) {
+      updateReason = `A newer build (${remoteBuildId}) is ready to load.`;
+    } else {
+      updateReason = 'An updated release is ready.';
+    }
+  }
+
+  const status: AppVersionInfo['status'] = updateAvailable ? 'update-available' : 'up-to-date';
+  saveLastUpdateCheck({ checkedAt, latestVersion: latest, buildId: remoteBuildId, status, source });
+
+  return {
+    currentVersion: CURRENT_APP_VERSION,
+    latestVersion: latest,
+    currentBuildId: CURRENT_BUILD_ID,
+    buildId: remoteBuildId ?? CURRENT_BUILD_ID,
+    buildDate: typeof data.buildDate === 'string' ? data.buildDate : CURRENT_BUILD_DATE,
+    buildChannel: data.buildChannel === 'Beta' ? 'Beta' : 'Stable',
+    updateAvailable,
+    updateReason,
+    status,
+    source,
+    releases:
+      Array.isArray(data.releases) && data.releases.length > 0 ? data.releases : APP_RELEASES,
+    checkedAt,
+    lastCheckedAt: checkedAt,
+    online: true,
+  };
+}
+
+async function fetchJsonSafely(url: string): Promise<{ ok: boolean; status: number; data?: VersionPayload; error?: string }> {
+  try {
+    const res = await fetch(url, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: `HTTP ${res.status}` };
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      return { ok: false, status: res.status, error: 'Non-JSON response (SPA fallback)' };
+    }
+    const data = (await res.json()) as VersionPayload;
+    if (!data || typeof data !== 'object') {
+      return { ok: false, status: res.status, error: 'Malformed JSON payload' };
+    }
+    return { ok: true, status: res.status, data };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : 'Network error',
+    };
+  }
+}
+
+export async function checkForAppUpdate(): Promise<AppVersionInfo> {
+  const checkedAt = new Date().toISOString();
+  const browserOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+  if (!browserOnline) {
+    saveLastUpdateCheck({
+      checkedAt,
+      latestVersion: CURRENT_APP_VERSION,
+      buildId: CURRENT_BUILD_ID,
+      status: 'offline',
+      source: 'local-fallback',
+    });
+    return {
+      currentVersion: CURRENT_APP_VERSION,
+      latestVersion: CURRENT_APP_VERSION,
+      currentBuildId: CURRENT_BUILD_ID,
+      buildId: CURRENT_BUILD_ID,
+      buildDate: CURRENT_BUILD_DATE,
+      buildChannel: CURRENT_BUILD_CHANNEL,
+      updateAvailable: false,
+      status: 'offline',
+      source: 'local-fallback',
+      releases: APP_RELEASES,
+      checkedAt,
+      lastCheckedAt: checkedAt,
+      errorDetail: 'Device appears to be offline.',
+      online: false,
+    };
+  }
+
+  // 1. Primary live API endpoint with client version & buildId query parameters
+  const apiUrl = `/api/app/version?clientVersion=${encodeURIComponent(
+    CURRENT_APP_VERSION
+  )}&clientBuildId=${encodeURIComponent(CURRENT_BUILD_ID)}&t=${Date.now()}`;
+  const apiAttempt = await fetchJsonSafely(apiUrl);
+  if (apiAttempt.ok && apiAttempt.data) {
+    return buildResultFromPayload(apiAttempt.data, 'server-api', checkedAt);
+  }
+
+  // 2. Fallback to static manifest (/version.json) if API route returned non-JSON or error
+  const manifestAttempt = await fetchJsonSafely(`/version.json?t=${Date.now()}`);
+  if (manifestAttempt.ok && manifestAttempt.data) {
+    return buildResultFromPayload(manifestAttempt.data, 'static-manifest', checkedAt);
+  }
+
+  // 3. Distinguish true offline / unreachable network vs. server HTTP / format error
+  const networkFailed = apiAttempt.status === 0 && manifestAttempt.status === 0;
+  const status: AppVersionInfo['status'] = networkFailed ? 'offline' : 'server-error';
+  const errorDetail = networkFailed
+    ? apiAttempt.error || 'Could not reach update server.'
+    : `Update server error (${apiAttempt.error || manifestAttempt.error || 'invalid response'}).`;
+
+  saveLastUpdateCheck({
+    checkedAt,
+    latestVersion: CURRENT_APP_VERSION,
+    buildId: CURRENT_BUILD_ID,
+    status,
+    source: 'local-fallback',
+  });
+
+  return {
+    currentVersion: CURRENT_APP_VERSION,
+    latestVersion: CURRENT_APP_VERSION,
+    currentBuildId: CURRENT_BUILD_ID,
+    buildId: CURRENT_BUILD_ID,
+    buildDate: CURRENT_BUILD_DATE,
+    buildChannel: CURRENT_BUILD_CHANNEL,
+    updateAvailable: false,
+    status,
+    source: 'local-fallback',
+    releases: APP_RELEASES,
+    checkedAt,
+    lastCheckedAt: checkedAt,
+    errorDetail,
+    online: !networkFailed,
+  };
+}
+
+export function compareSemver(a: string, b: string): number {
   const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
   const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {

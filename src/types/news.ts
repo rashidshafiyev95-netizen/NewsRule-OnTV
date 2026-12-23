@@ -209,10 +209,17 @@ export interface AppReleaseEntry {
 export interface AppVersionInfo {
   currentVersion: string;
   latestVersion: string;
+  buildId?: string;
+  currentBuildId?: string;
   buildDate: string;
   buildChannel: 'Stable' | 'Beta';
   updateAvailable: boolean;
+  updateReason?: string;
+  status?: 'up-to-date' | 'update-available' | 'offline' | 'server-error';
+  source?: 'server-api' | 'static-manifest' | 'local-fallback';
   releases: AppReleaseEntry[];
   checkedAt?: string;
+  lastCheckedAt?: string;
+  errorDetail?: string;
   online: boolean;
 }

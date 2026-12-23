@@ -1,4 +1,5 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -23,6 +24,8 @@ import {
   CURRENT_APP_VERSION,
   CURRENT_BUILD_CHANNEL,
   CURRENT_BUILD_DATE,
+  CURRENT_BUILD_ID,
+  compareSemver,
 } from './src/services/deviceEnvironment';
 
 dotenv.config();
@@ -37,15 +40,83 @@ app.use(express.json());
 
 /**
  * App Version, Current Update & Release Notes endpoint
+ * Reads public/version.json dynamically on every request (and supports
+ * optional LATEST_APP_VERSION env override) so newly deployed builds are
+ * detected truthfully against ?clientVersion=...&clientBuildId=...
  */
-app.get('/api/app/version', (_req, res) => {
+app.get('/api/app/version', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  let manifest: {
+    currentVersion?: string;
+    latestVersion?: string;
+    buildId?: string;
+    buildDate?: string;
+    buildChannel?: 'Stable' | 'Beta';
+    releases?: typeof APP_RELEASES;
+  } = {};
+
+  try {
+    const manifestPath = path.resolve(__dirname, 'public', 'version.json');
+    if (fs.existsSync(manifestPath)) {
+      const raw = fs.readFileSync(manifestPath, 'utf-8');
+      manifest = JSON.parse(raw);
+    }
+  } catch (err) {
+    console.warn('Could not read public/version.json, falling back to compiled constants:', err);
+  }
+
+  const envLatest = (process.env.LATEST_APP_VERSION || '').trim();
+  const latestVersion =
+    envLatest ||
+    (typeof manifest.latestVersion === 'string' && manifest.latestVersion.trim()) ||
+    (typeof manifest.currentVersion === 'string' && manifest.currentVersion.trim()) ||
+    CURRENT_APP_VERSION;
+  const serverBuildId =
+    (process.env.LATEST_BUILD_ID || '').trim() ||
+    (typeof manifest.buildId === 'string' && manifest.buildId.trim()) ||
+    CURRENT_BUILD_ID;
+  const buildDate =
+    (typeof manifest.buildDate === 'string' && manifest.buildDate.trim()) || CURRENT_BUILD_DATE;
+  const buildChannel = manifest.buildChannel === 'Beta' ? 'Beta' : CURRENT_BUILD_CHANNEL;
+  const releases =
+    Array.isArray(manifest.releases) && manifest.releases.length > 0
+      ? manifest.releases
+      : APP_RELEASES;
+
+  const clientVersion =
+    typeof req.query.clientVersion === 'string' && req.query.clientVersion.trim()
+      ? req.query.clientVersion.trim()
+      : CURRENT_APP_VERSION;
+  const clientBuildId =
+    typeof req.query.clientBuildId === 'string' && req.query.clientBuildId.trim()
+      ? req.query.clientBuildId.trim()
+      : '';
+
+  const semverDiff = compareSemver(latestVersion, clientVersion);
+  const buildIdChanged = Boolean(clientBuildId && serverBuildId && serverBuildId !== clientBuildId);
+  const updateAvailable = semverDiff > 0 || buildIdChanged;
+
+  let updateReason: string | undefined;
+  if (semverDiff > 0) {
+    updateReason = `New version v${latestVersion} is available (installed: v${clientVersion}).`;
+  } else if (buildIdChanged) {
+    updateReason = `A newer build (${serverBuildId}) is ready to load.`;
+  }
+
   return res.json({
-    currentVersion: CURRENT_APP_VERSION,
-    latestVersion: CURRENT_APP_VERSION,
-    buildDate: CURRENT_BUILD_DATE,
-    buildChannel: CURRENT_BUILD_CHANNEL,
-    updateAvailable: false,
-    releases: APP_RELEASES,
+    currentVersion: clientVersion,
+    latestVersion,
+    buildId: serverBuildId,
+    buildDate,
+    buildChannel,
+    updateAvailable,
+    updateReason,
+    releases,
+    source: 'server-api',
+    serverTime: new Date().toISOString(),
     serverUptimeSec: Math.round(process.uptime()),
   });
 });
@@ -340,6 +411,84 @@ async function startServer() {
   const isProduction = process.env.NODE_ENV === 'production';
 
   if (!isProduction) {
+    // Vite 8 injects /@vite/client even with hmr:false and ws:false, which unconditionally opens
+    // a WebSocket and throws "WebSocket closed without opened." at /@vite/client:234:39.
+    // Serve a lightweight no-WS shim with the exact exports Vite-transformed modules expect.
+    const noWsViteClientShim = `
+const sheetsMap = new Map();
+const linkSheetsMap = new Map();
+if ("document" in globalThis) {
+  document.querySelectorAll('style[data-vite-dev-id]').forEach((el) => {
+    sheetsMap.set(el.getAttribute('data-vite-dev-id'), el);
+  });
+  document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id]').forEach((el) => {
+    linkSheetsMap.set(el.getAttribute('data-vite-dev-id'), el);
+  });
+}
+let lastInsertedStyle;
+export function updateStyle(id, content) {
+  if (linkSheetsMap.has(id)) return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => { lastInsertedStyle = undefined; }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement('afterend', style);
+    }
+    lastInsertedStyle = style;
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  if (linkSheetsMap.has(id)) {
+    document.querySelectorAll('link[rel="stylesheet"][data-vite-dev-id="' + CSS.escape(id) + '"]').forEach((el) => el.remove());
+    linkSheetsMap.delete(id);
+  }
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export function createHotContext() {
+  const noop = () => {};
+  return {
+    data: {},
+    accept: noop,
+    acceptExports: noop,
+    dispose: noop,
+    prune: noop,
+    decline: noop,
+    invalidate: noop,
+    on: noop,
+    off: noop,
+    send: noop,
+  };
+}
+export class ErrorOverlay {
+  constructor() {}
+  close() {}
+}
+`;
+    app.get('/@vite/client', (_req, res) => {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.send(noWsViteClientShim);
+    });
+
     const { createServer } = await import('vite');
     const vite = await createServer({
       server: { middlewareMode: true, hmr: false, ws: false },

@@ -1,0 +1,49 @@
+{
+  "currentVersion": "2.5.0",
+  "latestVersion": "2.5.0",
+  "buildId": "2.5.0-20261223-1",
+  "buildDate": "2026-12-23",
+  "buildChannel": "Stable",
+  "releases": [
+    {
+      "version": "2.5.0",
+      "date": "2026-12-23",
+      "title": "Fair Equal-Access Accounts & Fixed Update Detector",
+      "highlights": [
+        "Added optional Google Accounts with cloud-synced preferences — every user and guest gets 100% of features equally.",
+        "Fixed the update detector to compare live version and build IDs against /api/app/version and /version.json.",
+        "Added last-checked history, clear server/offline status reporting, and one-click reload when a new build is ready."
+      ]
+    },
+    {
+      "version": "2.4.0",
+      "date": "2026-12-20",
+      "title": "Support Hub, Updates & Host Checker",
+      "highlights": [
+        "Added Support & Updates center with live version checks and full release history.",
+        "Added Smart TV vs. External Smart Box runtime detector with detailed signal report.",
+        "Added full Device Info table with one-click diagnostics copy for troubleshooting."
+      ]
+    },
+    {
+      "version": "2.3.0",
+      "date": "2026-12-19",
+      "title": "Custom TV Pointer Cursor & Voice Control",
+      "highlights": [
+        "Added configurable TV pointer cursor (On/Off, Speed 0.5x–2.5x, Small/Medium/Large).",
+        "Added hands-free Voice Command Mic [K] with live transcript and typed fallback.",
+        "Eliminated Vite 8 dev WebSocket noise when live reload is disabled."
+      ]
+    },
+    {
+      "version": "2.2.0",
+      "date": "2026-12-16",
+      "title": "Global Weather & Official Brand Identity",
+      "highlights": [
+        "Upgraded Weather Assistant with live Open-Meteo data across 20+ featured countries and global search.",
+        "Integrated official NewsRule TV logo across header, startup slate, ambient mode, and browser tab icon.",
+        "Added Broadcast Time Zone and Kelvin (K) temperature unit preferences."
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Box,
   Check,
   CheckCircle2,
@@ -16,6 +17,7 @@ import {
   Smartphone,
   Star,
   Tv,
+  WifiOff,
 } from 'lucide-react';
 import {
   AppVersionInfo,
@@ -30,10 +32,13 @@ import {
   CURRENT_APP_VERSION,
   CURRENT_BUILD_CHANNEL,
   CURRENT_BUILD_DATE,
+  CURRENT_BUILD_ID,
   StorageEstimateInfo,
   checkForAppUpdate,
+  clearLastUpdateCheck,
   detectHostEnvironment,
   getHostOverrideMode,
+  getLastUpdateCheck,
   getStorageEstimateInfo,
   setHostOverrideMode,
 } from '../services/deviceEnvironment';
@@ -74,14 +79,22 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
   );
   const [isCheckingHost, setIsCheckingHost] = useState<boolean>(false);
 
-  const [versionInfo, setVersionInfo] = useState<AppVersionInfo>({
-    currentVersion: CURRENT_APP_VERSION,
-    latestVersion: CURRENT_APP_VERSION,
-    buildDate: CURRENT_BUILD_DATE,
-    buildChannel: CURRENT_BUILD_CHANNEL,
-    updateAvailable: false,
-    releases: APP_RELEASES,
-    online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+  const [versionInfo, setVersionInfo] = useState<AppVersionInfo>(() => {
+    const saved = getLastUpdateCheck();
+    return {
+      currentVersion: CURRENT_APP_VERSION,
+      latestVersion: saved?.latestVersion ?? CURRENT_APP_VERSION,
+      currentBuildId: CURRENT_BUILD_ID,
+      buildId: saved?.buildId ?? CURRENT_BUILD_ID,
+      buildDate: CURRENT_BUILD_DATE,
+      buildChannel: CURRENT_BUILD_CHANNEL,
+      updateAvailable: saved?.status === 'update-available',
+      status: saved?.status,
+      source: saved?.source,
+      lastCheckedAt: saved?.checkedAt,
+      releases: APP_RELEASES,
+      online: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    };
   });
   const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
   const [updateMessage, setUpdateMessage] = useState<string | null>(null);
@@ -153,22 +166,43 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
     setHostReport(detectHostEnvironment(hardwareSpecs, next));
   };
 
-  const handleCheckUpdates = useCallback(async () => {
-    soundFx.playSelect();
+  const runUpdateCheck = useCallback(async (playSound: boolean) => {
+    if (playSound) soundFx.playSelect();
     setIsCheckingUpdate(true);
-    setUpdateMessage(null);
+    if (playSound) setUpdateMessage(null);
     const result = await checkForAppUpdate();
     if (!isMountedRef.current) return;
     setVersionInfo(result);
-    if (!result.online) {
-      setUpdateMessage('Offline — could not reach update server. Using installed version info.');
+    if (result.status === 'offline' || !result.online) {
+      setUpdateMessage(result.errorDetail || 'Offline — could not reach update server. Using installed version info.');
+    } else if (result.status === 'server-error') {
+      setUpdateMessage(result.errorDetail || 'Update server returned an unexpected response. Try again shortly.');
     } else if (result.updateAvailable) {
-      setUpdateMessage(`Update available: v${result.latestVersion} (installed: v${result.currentVersion}).`);
+      setUpdateMessage(
+        result.updateReason ||
+          `Update available: v${result.latestVersion} (installed: v${result.currentVersion}).`
+      );
     } else {
       setUpdateMessage(`NewsRule TV is up to date on v${result.currentVersion} (${result.buildChannel}).`);
     }
     setIsCheckingUpdate(false);
   }, []);
+
+  const handleCheckUpdates = useCallback(() => {
+    void runUpdateCheck(true);
+  }, [runUpdateCheck]);
+
+  const handleReloadToUpdate = useCallback(() => {
+    soundFx.playSelect();
+    clearLastUpdateCheck();
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+  }, []);
+
+  useEffect(() => {
+    void runUpdateCheck(false);
+  }, [runUpdateCheck]);
 
   const isHdr =
     typeof window !== 'undefined' && window.matchMedia
@@ -400,31 +434,82 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
                 · {versionInfo.buildChannel} · Released {versionInfo.buildDate}
               </span>
             </div>
+            <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>Build: {CURRENT_BUILD_ID}</span>
+              {versionInfo.lastCheckedAt && (
+                <span>
+                  · Last checked: {new Date(versionInfo.lastCheckedAt).toLocaleTimeString()}
+                </span>
+              )}
+              {versionInfo.source && (
+                <span>
+                  · Source:{' '}
+                  {versionInfo.source === 'server-api'
+                    ? 'Live Server'
+                    : versionInfo.source === 'static-manifest'
+                    ? 'Version Manifest'
+                    : 'Local'}
+                </span>
+              )}
+            </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCheckUpdates}
-            disabled={isCheckingUpdate}
-            className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-amber-400 border border-zinc-900 dark:border-zinc-700 text-xs font-mono font-bold flex items-center gap-1.5 disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
-            <span>{isCheckingUpdate ? 'Checking...' : 'Check for Updates'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {versionInfo.updateAvailable && (
+              <button
+                type="button"
+                onClick={handleReloadToUpdate}
+                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-mono font-bold flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Reload App to Update</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCheckUpdates}
+              disabled={isCheckingUpdate}
+              className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-amber-400 border border-zinc-900 dark:border-zinc-700 text-xs font-mono font-bold flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`} />
+              <span>{isCheckingUpdate ? 'Checking...' : 'Check for Updates'}</span>
+            </button>
+          </div>
         </div>
 
         {updateMessage && (
           <div
-            className={`px-3.5 py-2.5 rounded-lg border text-xs font-mono flex items-center gap-2 ${
-              !versionInfo.online
+            className={`px-3.5 py-2.5 rounded-lg border text-xs font-mono flex flex-wrap items-center justify-between gap-2 ${
+              versionInfo.status === 'offline' || !versionInfo.online
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-300'
+                : versionInfo.status === 'server-error'
+                ? 'border-red-500/40 bg-red-500/10 text-red-900 dark:text-red-300'
                 : versionInfo.updateAvailable
                 ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-900 dark:text-cyan-300'
                 : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
             }`}
           >
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{updateMessage}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              {versionInfo.status === 'offline' || !versionInfo.online ? (
+                <WifiOff className="w-4 h-4 shrink-0" />
+              ) : versionInfo.status === 'server-error' ? (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              ) : versionInfo.updateAvailable ? (
+                <Download className="w-4 h-4 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
+              <span className="break-words">{updateMessage}</span>
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider shrink-0">
+              {versionInfo.status === 'offline' || !versionInfo.online
+                ? 'Offline'
+                : versionInfo.status === 'server-error'
+                ? 'Server Error'
+                : versionInfo.updateAvailable
+                ? 'Update Ready'
+                : 'Up to Date'}
+            </span>
           </div>
         )}
 
