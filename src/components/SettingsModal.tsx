@@ -69,6 +69,7 @@ import { CURRENT_APP_VERSION } from '../services/deviceEnvironment';
 import { SupportUpdatesPanel } from './SupportUpdatesPanel';
 import { AccountPanel } from './AccountPanel';
 import type { SignInProviderId } from '../lib/firebase';
+import type { SavedFamilyEntry } from '../services/familyAccounts';
 
 export type SettingsTab =
   | 'general'
@@ -152,6 +153,12 @@ interface SettingsModalProps {
   onSavePrefsToCloud: () => Promise<void>;
   onLoadPrefsFromCloud: () => Promise<void>;
   onDeleteAccountData: () => Promise<void>;
+  familyEntries: SavedFamilyEntry[];
+  activeLocalProfileId: string | null;
+  onSwitchFamilyEntry: (entry: SavedFamilyEntry) => Promise<{ prefillEmail?: string } | void>;
+  onSwitchToGuest: () => Promise<void>;
+  onAddLocalProfile: (displayName: string, accentColor: string) => void;
+  onRemoveFamilyEntry: (entryId: string) => void;
 }
 
 const VOICE_SPEED_OPTIONS = [
@@ -282,6 +289,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSavePrefsToCloud,
   onLoadPrefsFromCloud,
   onDeleteAccountData,
+  familyEntries,
+  activeLocalProfileId,
+  onSwitchFamilyEntry,
+  onSwitchToGuest,
+  onAddLocalProfile,
+  onRemoveFamilyEntry,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'general');
 
@@ -1730,6 +1743,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onSaveToCloud={onSavePrefsToCloud}
                 onLoadFromCloud={onLoadPrefsFromCloud}
                 onDeleteAccountData={onDeleteAccountData}
+                familyEntries={familyEntries}
+                activeLocalProfileId={activeLocalProfileId}
+                onSwitchFamilyEntry={onSwitchFamilyEntry}
+                onSwitchToGuest={onSwitchToGuest}
+                onAddLocalProfile={onAddLocalProfile}
+                onRemoveFamilyEntry={onRemoveFamilyEntry}
               />
             )}
 

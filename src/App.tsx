@@ -100,6 +100,18 @@ import {
   signUpWithEmailAccount,
   subscribeToAuth,
 } from './services/accountService';
+import {
+  SavedFamilyEntry,
+  createLocalFamilyProfile,
+  getActiveLocalProfileId,
+  getFamilyEntries,
+  getInitials,
+  removeFamilyEntry,
+  savePrefsSnapshotForEntry,
+  setActiveLocalProfileId,
+  upsertCloudFamilyEntry,
+} from './services/familyAccounts';
+import { FamilySwitcherPopover } from './components/FamilySwitcherPopover';
 import type { SignInProviderId } from './lib/firebase';
 
 const CATEGORIES: NewsCategory[] = [
@@ -140,6 +152,11 @@ export default function App() {
   const [isAccountSyncing, setIsAccountSyncing] = useState<boolean>(false);
   const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
   const [accountSyncError, setAccountSyncError] = useState<string | null>(null);
+  const [familyEntries, setFamilyEntries] = useState<SavedFamilyEntry[]>(() => getFamilyEntries());
+  const [activeLocalProfileId, setActiveLocalProfileIdState] = useState<string | null>(() =>
+    getActiveLocalProfileId()
+  );
+  const [showFamilyPopover, setShowFamilyPopover] = useState<boolean>(false);
   const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(() => getInitialAppLanguage());
   const [theme, setTheme] = useState<'dark' | 'white-contrast'>(() => {
     try {
@@ -734,17 +751,22 @@ export default function App() {
     handleChangeScreensaverTimeout,
   ]);
 
-  const handleSignInAccount = useCallback(async (providerId: SignInProviderId) => {
+  const handleSignInAccount = useCallback(async (providerId: SignInProviderId, loginHint?: string) => {
     setIsAccountSyncing(true);
     setAccountSyncError(null);
     try {
-      const user = await signInWithProvider(providerId);
+      const user = await signInWithProvider(providerId, loginHint);
       setAuthUser(user);
+      setActiveLocalProfileId(null);
+      setActiveLocalProfileIdState(null);
       const saved = await loadUserPreferences(user);
       if (saved) {
         applySyncedPrefs(saved);
+        setFamilyEntries(upsertCloudFamilyEntry(user, providerId, saved));
       } else {
-        await saveUserPreferences(user, getCurrentSyncedPrefs());
+        const current = getCurrentSyncedPrefs();
+        await saveUserPreferences(user, current);
+        setFamilyEntries(upsertCloudFamilyEntry(user, providerId, current));
       }
       setLastCloudSyncAt(new Date().toISOString());
     } catch (err) {
@@ -764,11 +786,16 @@ export default function App() {
     try {
       const user = await signInWithEmailAccount(email, password);
       setAuthUser(user);
+      setActiveLocalProfileId(null);
+      setActiveLocalProfileIdState(null);
       const saved = await loadUserPreferences(user);
       if (saved) {
         applySyncedPrefs(saved);
+        setFamilyEntries(upsertCloudFamilyEntry(user, 'email', saved));
       } else {
-        await saveUserPreferences(user, getCurrentSyncedPrefs());
+        const current = getCurrentSyncedPrefs();
+        await saveUserPreferences(user, current);
+        setFamilyEntries(upsertCloudFamilyEntry(user, 'email', current));
       }
       setLastCloudSyncAt(new Date().toISOString());
     } catch (err) {
@@ -788,7 +815,11 @@ export default function App() {
     try {
       const user = await signUpWithEmailAccount(email, password, displayName);
       setAuthUser(user);
-      await saveUserPreferences(user, getCurrentSyncedPrefs());
+      setActiveLocalProfileId(null);
+      setActiveLocalProfileIdState(null);
+      const current = getCurrentSyncedPrefs();
+      await saveUserPreferences(user, current);
+      setFamilyEntries(upsertCloudFamilyEntry(user, 'email', current));
       setLastCloudSyncAt(new Date().toISOString());
     } catch (err) {
       const friendly = formatAuthErrorMessage(err, 'email');
@@ -875,7 +906,9 @@ export default function App() {
     setIsAccountSyncing(true);
     setAccountSyncError(null);
     try {
+      const removedId = `cloud:${authUser.uid}`;
       await deleteAccountDataAndSignOut(authUser);
+      setFamilyEntries(removeFamilyEntry(removedId));
       setAuthUser(null);
       setLastCloudSyncAt(null);
     } catch (err) {
@@ -885,6 +918,91 @@ export default function App() {
       setIsAccountSyncing(false);
     }
   }, [authUser]);
+
+  // Save current preferences into the active local family profile before switching away
+  const snapshotActiveProfile = useCallback(() => {
+    const currentPrefs = getCurrentSyncedPrefs();
+    if (!authUser && activeLocalProfileId) {
+      setFamilyEntries(savePrefsSnapshotForEntry(activeLocalProfileId, currentPrefs));
+    } else if (authUser) {
+      setFamilyEntries(upsertCloudFamilyEntry(authUser, undefined, currentPrefs));
+    }
+  }, [authUser, activeLocalProfileId, getCurrentSyncedPrefs]);
+
+  const handleAddLocalProfile = useCallback((displayName: string, accentColor: string) => {
+    snapshotActiveProfile();
+    const { entries, created } = createLocalFamilyProfile(
+      displayName,
+      accentColor,
+      getCurrentSyncedPrefs()
+    );
+    setFamilyEntries(entries);
+    if (authUser) {
+      void signOutAccount().catch(() => undefined);
+      setAuthUser(null);
+      setLastCloudSyncAt(null);
+    }
+    setActiveLocalProfileId(created.id);
+    setActiveLocalProfileIdState(created.id);
+  }, [snapshotActiveProfile, getCurrentSyncedPrefs, authUser]);
+
+  const handleRemoveFamilyEntry = useCallback((entryId: string) => {
+    setFamilyEntries(removeFamilyEntry(entryId));
+    if (activeLocalProfileId === entryId) {
+      setActiveLocalProfileId(null);
+      setActiveLocalProfileIdState(null);
+    }
+  }, [activeLocalProfileId]);
+
+  const handleSwitchToGuest = useCallback(async () => {
+    snapshotActiveProfile();
+    setAccountSyncError(null);
+    if (authUser) {
+      await signOutAccount();
+      setAuthUser(null);
+      setLastCloudSyncAt(null);
+    }
+    setActiveLocalProfileId(null);
+    setActiveLocalProfileIdState(null);
+  }, [snapshotActiveProfile, authUser]);
+
+  const handleSwitchFamilyEntry = useCallback(async (entry: SavedFamilyEntry): Promise<{ prefillEmail?: string } | void> => {
+    snapshotActiveProfile();
+    setAccountSyncError(null);
+
+    if (entry.kind === 'local') {
+      if (authUser) {
+        await signOutAccount();
+        setAuthUser(null);
+        setLastCloudSyncAt(null);
+      }
+      setActiveLocalProfileId(entry.id);
+      setActiveLocalProfileIdState(entry.id);
+      if (entry.prefsSnapshot) {
+        applySyncedPrefs(entry.prefsSnapshot);
+      }
+      return;
+    }
+
+    // Cloud family account
+    if (authUser && entry.firebaseUid === authUser.uid) {
+      return;
+    }
+    if (entry.prefsSnapshot) {
+      applySyncedPrefs(entry.prefsSnapshot);
+    }
+    if (entry.firebaseProviderId === 'password' && entry.email) {
+      if (authUser) {
+        await signOutAccount();
+        setAuthUser(null);
+        setLastCloudSyncAt(null);
+      }
+      setSettingsInitialTab('account');
+      setShowSettingsModal(true);
+      return { prefillEmail: entry.email };
+    }
+    await handleSignInAccount(entry.providerId || 'google', entry.email);
+  }, [snapshotActiveProfile, authUser, applySyncedPrefs, handleSignInAccount]);
 
   // Burn-in screensaver idle monitor (paused during Startup, Ambient Mode, StreamScout, MediaCommons, or Settings)
   useEffect(() => {
@@ -1962,29 +2080,69 @@ export default function App() {
             <Mic className="w-4 h-4" />
           </button>
 
-          {/* Account (Equal-Access Optional Sign-In) */}
-          <button
-            type="button"
-            onClick={() => {
-              soundFx.playSelect();
-              setSettingsInitialTab('account');
-              setShowSettingsModal(true);
-            }}
-            className="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-800 transition-colors flex items-center gap-1.5"
-            title={authUser ? `Account: ${authUser.displayName || authUser.email}` : 'Account (Optional Cloud Sync)'}
-            aria-label="Account"
-          >
-            {authUser?.photoURL ? (
-              <img
-                src={authUser.photoURL}
-                alt={authUser.displayName || 'Account'}
-                referrerPolicy="no-referrer"
-                className="w-4 h-4 rounded-full object-cover"
-              />
-            ) : (
-              <User className="w-4 h-4" />
-            )}
-          </button>
+          {/* Account / Family Switcher */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playSelect();
+                setShowFamilyPopover((prev) => !prev);
+              }}
+              className="p-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-800 transition-colors flex items-center gap-1.5"
+              title={
+                authUser
+                  ? `Switch Account (${authUser.displayName || authUser.email})`
+                  : activeLocalProfileId
+                  ? `Switch Profile (${
+                      familyEntries.find((e) => e.id === activeLocalProfileId)?.displayName || 'Family'
+                    })`
+                  : 'Family Accounts & Switcher'
+              }
+              aria-label="Switch Family Account"
+            >
+              {authUser?.photoURL ? (
+                <img
+                  src={authUser.photoURL}
+                  alt={authUser.displayName || 'Account'}
+                  referrerPolicy="no-referrer"
+                  className="w-4 h-4 rounded-full object-cover"
+                />
+              ) : !authUser && activeLocalProfileId ? (
+                (() => {
+                  const local = familyEntries.find((e) => e.id === activeLocalProfileId);
+                  return local ? (
+                    <span
+                      className="w-4 h-4 rounded-full text-[9px] font-mono font-bold text-white flex items-center justify-center"
+                      style={{ backgroundColor: local.accentColor }}
+                    >
+                      {getInitials(local.displayName)}
+                    </span>
+                  ) : (
+                    <User className="w-4 h-4" />
+                  );
+                })()
+              ) : (
+                <User className="w-4 h-4" />
+              )}
+            </button>
+            <FamilySwitcherPopover
+              isOpen={showFamilyPopover}
+              onClose={() => setShowFamilyPopover(false)}
+              authUser={authUser}
+              activeLocalProfileId={activeLocalProfileId}
+              familyEntries={familyEntries}
+              onSwitchToEntry={(entry) => {
+                void handleSwitchFamilyEntry(entry).catch(() => undefined);
+              }}
+              onSwitchToGuest={() => {
+                void handleSwitchToGuest().catch(() => undefined);
+              }}
+              onOpenManageAccounts={() => {
+                setSettingsInitialTab('account');
+                setShowSettingsModal(true);
+              }}
+            />
+          </div>
 
           {/* TV Settings */}
           <button
@@ -2234,6 +2392,12 @@ export default function App() {
         onSavePrefsToCloud={handleSavePrefsToCloud}
         onLoadPrefsFromCloud={handleLoadPrefsFromCloud}
         onDeleteAccountData={handleDeleteAccountData}
+        familyEntries={familyEntries}
+        activeLocalProfileId={activeLocalProfileId}
+        onSwitchFamilyEntry={handleSwitchFamilyEntry}
+        onSwitchToGuest={handleSwitchToGuest}
+        onAddLocalProfile={handleAddLocalProfile}
+        onRemoveFamilyEntry={handleRemoveFamilyEntry}
         language={currentLanguage}
         onOpenLanguageModal={() => setShowLanguageModal(true)}
         theme={theme}

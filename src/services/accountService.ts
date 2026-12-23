@@ -220,8 +220,11 @@ export function subscribeToAuth(callback: (user: User | null) => void): () => vo
   return onAuthStateChanged(auth, callback);
 }
 
-export async function signInWithProvider(providerId: SignInProviderId): Promise<User> {
-  const provider = createAuthProvider(providerId);
+export async function signInWithProvider(
+  providerId: SignInProviderId,
+  loginHint?: string
+): Promise<User> {
+  const provider = createAuthProvider(providerId, loginHint);
   const credential = await signInWithPopup(auth, provider);
   const user = credential.user;
   await ensureUserProfile(user);

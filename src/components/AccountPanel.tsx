@@ -13,9 +13,12 @@ import {
   EyeOff,
   LogOut,
   Mail,
+  Plus,
   ShieldCheck,
   Trash2,
   User as UserIcon,
+  Users,
+  X,
 } from 'lucide-react';
 import { FIREBASE_AUTH_DOMAIN, FIREBASE_PROJECT_ID, SignInProviderId } from '../lib/firebase';
 import {
@@ -23,6 +26,11 @@ import {
   getProviderDisplayLabel,
   resendVerificationEmail,
 } from '../services/accountService';
+import {
+  FAMILY_ACCENT_SWATCHES,
+  SavedFamilyEntry,
+  getInitials,
+} from '../services/familyAccounts';
 import { soundFx } from '../services/soundFx';
 
 interface AccountPanelProps {
@@ -31,6 +39,12 @@ interface AccountPanelProps {
   isSyncing: boolean;
   lastSyncedAt: string | null;
   syncError: string | null;
+  familyEntries: SavedFamilyEntry[];
+  activeLocalProfileId: string | null;
+  onSwitchFamilyEntry: (entry: SavedFamilyEntry) => Promise<{ prefillEmail?: string } | void>;
+  onSwitchToGuest: () => Promise<void>;
+  onAddLocalProfile: (displayName: string, accentColor: string) => void;
+  onRemoveFamilyEntry: (entryId: string) => void;
   onSignIn: (providerId: SignInProviderId) => Promise<void>;
   onEmailSignIn: (email: string, password: string) => Promise<void>;
   onEmailSignUp: (email: string, password: string, displayName: string) => Promise<void>;
@@ -127,6 +141,12 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
   isSyncing,
   lastSyncedAt,
   syncError,
+  familyEntries,
+  activeLocalProfileId,
+  onSwitchFamilyEntry,
+  onSwitchToGuest,
+  onAddLocalProfile,
+  onRemoveFamilyEntry,
   onSignIn,
   onEmailSignIn,
   onEmailSignUp,
@@ -142,6 +162,11 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
   const [showSetupGuide, setShowSetupGuide] = useState<boolean>(false);
   const [copiedUri, setCopiedUri] = useState<boolean>(false);
 
+  // Add Family Profile inline state
+  const [showAddProfile, setShowAddProfile] = useState<boolean>(false);
+  const [newProfileName, setNewProfileName] = useState<string>('');
+  const [newProfileColor, setNewProfileColor] = useState<string>(FAMILY_ACCENT_SWATCHES[0]);
+
   // Other Email (Email & Password) form state
   const [emailMode, setEmailMode] = useState<'signin' | 'signup'>('signin');
   const [emailInput, setEmailInput] = useState<string>('');
@@ -151,6 +176,37 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
   const [verificationSent, setVerificationSent] = useState<boolean>(false);
 
   const callbackUrl = `https://${FIREBASE_AUTH_DOMAIN}/__/auth/handler`;
+
+  const handleCreateFamilyProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newProfileName.trim();
+    if (!cleaned) return;
+    soundFx.playSelect();
+    onAddLocalProfile(cleaned, newProfileColor);
+    setNewProfileName('');
+    setShowAddProfile(false);
+    setActionMessage(`Added family profile "${cleaned}" and switched to it.`);
+  };
+
+  const handleEntryClick = async (entry: SavedFamilyEntry) => {
+    setActionMessage(null);
+    soundFx.playSelect();
+    try {
+      const result = await onSwitchFamilyEntry(entry);
+      if (result && result.prefillEmail) {
+        setEmailMode('signin');
+        setEmailInput(result.prefillEmail);
+        setPasswordInput('');
+        setActionMessage(`Enter the password for ${result.prefillEmail} below to finish switching.`);
+      } else if (entry.kind === 'local') {
+        setActionMessage(`Switched to "${entry.displayName}".`);
+      } else {
+        setActionMessage(`Switched to ${entry.displayName}.`);
+      }
+    } catch {
+      // Error surfaced via syncError prop
+    }
+  };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,6 +347,212 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
               <span className="truncate">{feat}</span>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Family Accounts & Household Profiles Switcher */}
+      <div className="p-4 sm:p-5 rounded-xl border border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-950/60 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-zinc-800 dark:text-zinc-200">
+              <Users className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+              <span>Family Accounts & Switcher</span>
+            </div>
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5">
+              Switch quickly between household profiles on this TV or jump back into saved cloud accounts.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playSelect();
+              setShowAddProfile((prev) => !prev);
+            }}
+            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-bold flex items-center gap-1.5 shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Profile</span>
+          </button>
+        </div>
+
+        {showAddProfile && (
+          <form
+            onSubmit={handleCreateFamilyProfile}
+            className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 space-y-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
+                  Family Member Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={40}
+                  value={newProfileName}
+                  onChange={(e) => setNewProfileName(e.target.value)}
+                  placeholder="e.g. Mom, Dad, Leyla, Kids"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 text-xs font-mono text-zinc-950 dark:text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <span className="block text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
+                  Avatar Color
+                </span>
+                <div className="flex items-center gap-2 h-8">
+                  {FAMILY_ACCENT_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setNewProfileColor(hex)}
+                      aria-label={`Choose color ${hex}`}
+                      className={`w-6 h-6 rounded-full transition-transform ${
+                        newProfileColor === hex
+                          ? 'scale-110 ring-2 ring-offset-2 ring-zinc-950 dark:ring-amber-400 dark:ring-offset-zinc-900'
+                          : 'opacity-80 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAddProfile(false)}
+                className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-mono"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold"
+              >
+                Save Family Profile
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+          {familyEntries.map((entry) => {
+            const isCurrent =
+              entry.kind === 'cloud'
+                ? Boolean(user && entry.firebaseUid === user.uid)
+                : !user && activeLocalProfileId === entry.id;
+            return (
+              <div
+                key={entry.id}
+                className={`relative group rounded-xl border p-3 flex flex-col items-center text-center gap-2 transition-colors ${
+                  isCurrent
+                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-amber-400 dark:bg-amber-400/15 dark:text-white'
+                    : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 hover:border-zinc-400 dark:hover:border-zinc-600'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playFocus();
+                    onRemoveFamilyEntry(entry.id);
+                    setActionMessage(`Removed "${entry.displayName}" from this TV.`);
+                  }}
+                  title={`Remove ${entry.displayName} from this TV`}
+                  aria-label={`Remove ${entry.displayName}`}
+                  className={`absolute top-1.5 end-1.5 p-1 rounded-full transition-opacity ${
+                    isCurrent
+                      ? 'text-zinc-300 hover:bg-white/15 opacity-70 hover:opacity-100'
+                      : 'text-zinc-400 hover:text-red-500 hover:bg-zinc-200 dark:hover:bg-zinc-800 opacity-0 group-hover:opacity-100 focus:opacity-100'
+                  }`}
+                >
+                  <X className="w-3 h-3" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isSyncing}
+                  onClick={() => void handleEntryClick(entry)}
+                  className="w-full flex flex-col items-center gap-1.5 disabled:opacity-60"
+                >
+                  {entry.photoURL ? (
+                    <img
+                      src={entry.photoURL}
+                      alt={entry.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-11 h-11 rounded-full object-cover border-2 border-white/20"
+                    />
+                  ) : (
+                    <div
+                      className="w-11 h-11 rounded-full flex items-center justify-center text-white text-sm font-mono font-bold shadow-sm"
+                      style={{ backgroundColor: entry.accentColor }}
+                    >
+                      {getInitials(entry.displayName)}
+                    </div>
+                  )}
+                  <div className="text-xs font-bold font-display truncate w-full">
+                    {entry.displayName}
+                  </div>
+                  <div
+                    className={`text-[10px] font-mono truncate w-full flex items-center justify-center gap-1 ${
+                      isCurrent
+                        ? 'text-emerald-400 dark:text-amber-300 font-bold'
+                        : 'text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {isCurrent ? (
+                      <>
+                        <Check className="w-3 h-3 shrink-0" />
+                        <span>Active</span>
+                      </>
+                    ) : entry.kind === 'cloud' ? (
+                      <>
+                        <Cloud className="w-3 h-3 shrink-0" />
+                        <span className="truncate">
+                          {getProviderDisplayLabel(entry.firebaseProviderId)}
+                        </span>
+                      </>
+                    ) : (
+                      <span>This TV</span>
+                    )}
+                  </div>
+                </button>
+              </div>
+            );
+          })}
+
+          {/* Built-in Guest Tile */}
+          <button
+            type="button"
+            disabled={isSyncing}
+            onClick={() => {
+              soundFx.playSelect();
+              setActionMessage(null);
+              void onSwitchToGuest().then(() => {
+                setActionMessage('Switched to Guest (Full Features).');
+              });
+            }}
+            className={`rounded-xl border p-3 flex flex-col items-center justify-center text-center gap-1.5 transition-colors disabled:opacity-60 ${
+              !user && !activeLocalProfileId
+                ? 'border-zinc-950 bg-zinc-950 text-white dark:border-amber-400 dark:bg-amber-400/15 dark:text-white'
+                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 hover:border-zinc-400 dark:hover:border-zinc-600'
+            }`}
+          >
+            <div className="w-11 h-11 rounded-full bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center">
+              <UserIcon className="w-5 h-5 text-zinc-600 dark:text-zinc-400" />
+            </div>
+            <div className="text-xs font-bold font-display">Guest</div>
+            <div
+              className={`text-[10px] font-mono ${
+                !user && !activeLocalProfileId
+                  ? 'text-emerald-400 dark:text-amber-300 font-bold'
+                  : 'text-zinc-500 dark:text-zinc-400'
+              }`}
+            >
+              {!user && !activeLocalProfileId ? 'Active' : 'No sign-in'}
+            </div>
+          </button>
         </div>
       </div>
 

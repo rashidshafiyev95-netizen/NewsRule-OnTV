@@ -26,7 +26,11 @@ export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_AUTH_DOMAIN = firebaseConfig.authDomain;
 export const googleProvider = new GoogleAuthProvider();
 
-export function createAuthProvider(providerId: SignInProviderId): AuthProvider {
+export function createAuthProvider(
+  providerId: SignInProviderId,
+  loginHint?: string
+): AuthProvider {
+  const safeHint = loginHint ? loginHint.trim().slice(0, 200) : '';
   switch (providerId) {
     case 'facebook':
     case 'meta': {
@@ -48,14 +52,20 @@ export function createAuthProvider(providerId: SignInProviderId): AuthProvider {
       provider.addScope('openid');
       provider.addScope('profile');
       provider.addScope('email');
-      provider.setCustomParameters({ prompt: 'select_account' });
+      provider.setCustomParameters(
+        safeHint
+          ? { prompt: 'select_account', login_hint: safeHint }
+          : { prompt: 'select_account' }
+      );
       return provider;
     }
     case 'yahoo': {
       const provider = new OAuthProvider('yahoo.com');
       provider.addScope('email');
       provider.addScope('profile');
-      provider.setCustomParameters({ prompt: 'login' });
+      provider.setCustomParameters(
+        safeHint ? { prompt: 'login', login_hint: safeHint } : { prompt: 'login' }
+      );
       return provider;
     }
     case 'samsung': {
@@ -76,7 +86,11 @@ export function createAuthProvider(providerId: SignInProviderId): AuthProvider {
     case 'google':
     default: {
       const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
+      provider.setCustomParameters(
+        safeHint
+          ? { prompt: 'select_account', login_hint: safeHint }
+          : { prompt: 'select_account' }
+      );
       return provider;
     }
   }
