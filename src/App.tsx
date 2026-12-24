@@ -129,7 +129,8 @@ const CATEGORIES: NewsCategory[] = [
   'Markets',
   'World',
   'Science',
-  'Sports'
+  'Sports',
+  'Entertainment',
 ];
 
 export default function App() {
@@ -165,7 +166,14 @@ export default function App() {
     getActiveLocalProfileId()
   );
   const [showFamilyPopover, setShowFamilyPopover] = useState<boolean>(false);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
   const [currentLanguage, setCurrentLanguage] = useState<AppLanguage>(() => getInitialAppLanguage());
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+  }, []);
   const [theme, setTheme] = useState<'dark' | 'white-contrast'>(() => {
     try {
       const saved = localStorage.getItem('newsrule_theme');
@@ -1846,6 +1854,23 @@ export default function App() {
           : 'bg-white dark:bg-[#08080a] font-sans'
       }`}
     >
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Full-Viewport Custom Photo Theme Background Layer */}
       {customTheme.enabled && customTheme.imageUrl && (
         <div

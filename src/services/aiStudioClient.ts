@@ -120,7 +120,7 @@ const clientArticlesCache = new Map<string, NewsArticle[]>();
 const clientWeatherCache = new Map<string, WeatherReport>();
 
 const ARTICLES_STORAGE_PREFIX = 'newsrule_articles_v2_';
-const WEATHER_STORAGE_PREFIX = 'newsrule_weather_v2_';
+const WEATHER_STORAGE_PREFIX = 'newsrule_weather_v3_';
 const WEATHER_STORAGE_TTL_MS = 15 * 60 * 1000;
 
 function loadCachedWeather(cacheKey: string): WeatherReport | null {
@@ -407,11 +407,42 @@ export class AIStudioClient {
             `${location.city}, ${location.country}: Seasonal daytime weather around 18°C.`,
             'Adaptable layered clothing is recommended for outdoor transit.',
           ],
-      forecast: [
-        { dayOffset: 0, dayName: 'TODAY', tempMax: 18, tempMin: 13, windKmh: 16, condition: 'Partly Cloudy' },
-        { dayOffset: 1, dayName: 'TOMORROW', tempMax: 20, tempMin: 14, windKmh: 14, condition: 'Mostly Clear' },
-        { dayOffset: 2, dayName: 'DAY +2', tempMax: 19, tempMin: 13, windKmh: 15, condition: 'Mild Breeze' },
-      ],
+      forecast: Array.from({ length: 10 }, (_, i) => {
+        const dt = new Date(Date.now() + i * 86400000);
+        const dayName =
+          i === 0
+            ? 'TODAY'
+            : i === 1
+            ? 'TOMORROW'
+            : dt.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase();
+        const date = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const deltas = [0, 2, 1, -1, 0, 2, 3, 1, -1, 1];
+        const precip = [10, 5, 15, 25, 20, 5, 55, 20, 30, 10];
+        const codes = [2, 1, 2, 3, 2, 0, 61, 2, 3, 1];
+        const conds = [
+          'Partly Cloudy',
+          'Mostly Clear',
+          'Partly Cloudy',
+          'Scattered Clouds',
+          'Mild Breeze',
+          'Sunny & Clear',
+          'Light Showers',
+          'Partly Cloudy',
+          'Breezy & Cool',
+          'Mostly Sunny',
+        ];
+        return {
+          dayOffset: i,
+          dayName,
+          date,
+          tempMax: 18 + deltas[i],
+          tempMin: 13 + deltas[i],
+          windKmh: 14 + (i % 4),
+          precipProbPct: precip[i],
+          weatherCode: codes[i],
+          condition: conds[i],
+        };
+      }),
       isLive: false,
     };
 

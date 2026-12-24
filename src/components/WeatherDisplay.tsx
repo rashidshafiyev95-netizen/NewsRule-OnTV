@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   CloudSun,
+  Cloud,
+  CloudRain,
+  CloudSnow,
+  CloudLightning,
+  CloudFog,
+  Sun,
   RefreshCw,
   Volume2,
   VolumeX,
@@ -13,17 +19,44 @@ import {
   Globe,
   Check,
   X,
+  CalendarDays,
 } from 'lucide-react';
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
 import { speechAnchor } from '../services/speechAnchor';
 import { AppLanguage, getTranslations, getLanguageMeta } from '../services/i18n';
-import { TemperatureUnit, WeatherLocation, WeatherReport } from '../types/news';
+import { TemperatureUnit, WeatherForecastDay, WeatherLocation, WeatherReport } from '../types/news';
 import { formatTemperature } from '../services/timeUtils';
 import {
   DEFAULT_WEATHER_LOCATION,
   PRESET_WEATHER_LOCATIONS,
 } from '../services/weatherLocations';
+import { WeatherMapPanel } from './WeatherMapPanel';
+
+function renderForecastIcon(day: WeatherForecastDay, className = 'w-5 h-5') {
+  const code = day.weatherCode;
+  if (typeof code === 'number') {
+    if (code === 0 || code === 1) return <Sun className={`${className} text-amber-500`} />;
+    if (code === 2) return <CloudSun className={`${className} text-amber-400`} />;
+    if (code === 3) return <Cloud className={`${className} text-zinc-400`} />;
+    if (code === 45 || code === 48) return <CloudFog className={`${className} text-zinc-400`} />;
+    if (code >= 95) return <CloudLightning className={`${className} text-yellow-400`} />;
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+      return <CloudSnow className={`${className} text-sky-300`} />;
+    }
+    if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+      return <CloudRain className={`${className} text-cyan-500`} />;
+    }
+  }
+  const c = day.condition.toLowerCase();
+  if (c.includes('thunder') || c.includes('storm')) return <CloudLightning className={`${className} text-yellow-400`} />;
+  if (c.includes('snow') || c.includes('freez')) return <CloudSnow className={`${className} text-sky-300`} />;
+  if (c.includes('rain') || c.includes('shower') || c.includes('drizzle')) return <CloudRain className={`${className} text-cyan-500`} />;
+  if (c.includes('fog') || c.includes('mist') || c.includes('haze')) return <CloudFog className={`${className} text-zinc-400`} />;
+  if (c.includes('clear') || c.includes('sun')) return <Sun className={`${className} text-amber-500`} />;
+  if (c.includes('overcast') || c.includes('cloud')) return <Cloud className={`${className} text-zinc-400`} />;
+  return <CloudSun className={`${className} text-amber-400`} />;
+}
 
 interface WeatherDisplayProps {
   onBackToNews?: () => void;
@@ -64,6 +97,8 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
   });
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+
+  const [selectedDayOffset, setSelectedDayOffset] = useState<number>(0);
 
   // Global Country / City Search state
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -443,39 +478,168 @@ export const WeatherDisplay: React.FC<WeatherDisplayProps> = ({
           </div>
         </div>
 
-        {/* 3-Day Regional Outlook Strip */}
-        <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800/80">
-          <div className="text-xs font-mono text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-3">
-            {activeLoc.city}, {activeLoc.country} · 3-Day Forecast Trajectory
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center font-mono">
-            {weather.forecast.slice(0, 3).map((day) => {
-              const label =
-                day.dayOffset === 0
-                  ? t.weatherToday
-                  : day.dayOffset === 1
-                  ? t.weatherTomorrow
-                  : day.dayName;
-              return (
-                <div
-                  key={day.dayOffset}
-                  className="p-3.5 rounded-lg bg-zinc-50 dark:bg-zinc-900/40 border border-zinc-300 dark:border-zinc-800"
-                >
-                  <div className="text-xs text-zinc-600 dark:text-zinc-400">{label}</div>
-                  <div className="text-lg font-bold text-zinc-950 dark:text-white mt-1 tabular-nums">
-                    {formatTemperature(day.tempMax, tempUnit)}
-                    <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400 ml-1.5">
-                      / {formatTemperature(day.tempMin, tempUnit)}
-                    </span>
+        {/* Interactive Google Weather Map */}
+        <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800/80">
+          <WeatherMapPanel
+            location={activeLoc}
+            weather={weather}
+            tempUnit={tempUnit}
+            language={currentLanguage}
+            onSelectLocation={handleSelectLocation}
+          />
+        </div>
+
+        {/* 10-Day Forecast Outlook */}
+        {(() => {
+          const days = weather.forecast.slice(0, 10);
+          const minAll = days.length > 0 ? Math.min(...days.map((d) => d.tempMin)) : 0;
+          const maxAll = days.length > 0 ? Math.max(...days.map((d) => d.tempMax)) : 1;
+          const span = Math.max(1, maxAll - minAll);
+          const activeDay = days.find((d) => d.dayOffset === selectedDayOffset) || days[0];
+
+          return (
+            <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800/80 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-mono text-amber-800 dark:text-amber-400 font-bold uppercase tracking-wider flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4" />
+                  <span>
+                    {activeLoc.city}, {activeLoc.country} · 10-Day Forecast
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+                  {days.length} days · Select any day for details
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 font-mono">
+                {days.map((day) => {
+                  const label =
+                    day.dayOffset === 0
+                      ? t.weatherToday
+                      : day.dayOffset === 1
+                      ? t.weatherTomorrow
+                      : day.dayName;
+                  const isSelected = activeDay?.dayOffset === day.dayOffset;
+                  const barLeft = ((day.tempMin - minAll) / span) * 100;
+                  const barWidth = Math.max(8, ((day.tempMax - day.tempMin) / span) * 100);
+
+                  return (
+                    <button
+                      key={day.dayOffset}
+                      type="button"
+                      onClick={() => {
+                        soundFx.playFocus();
+                        setSelectedDayOffset(day.dayOffset);
+                      }}
+                      className={`w-full px-3.5 py-2.5 rounded-xl border text-start transition-colors flex items-center gap-3 ${
+                        isSelected
+                          ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400/15 dark:text-white dark:border-amber-400/70'
+                          : 'bg-zinc-50 dark:bg-zinc-900/40 border-zinc-300 dark:border-zinc-800 hover:border-zinc-500 dark:hover:border-zinc-600'
+                      }`}
+                    >
+                      <div className="w-20 shrink-0">
+                        <div className="text-xs font-bold truncate">{label}</div>
+                        {day.date && (
+                          <div
+                            className={`text-[10px] truncate ${
+                              isSelected ? 'text-zinc-300 dark:text-amber-300/90' : 'text-zinc-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            {day.date}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 w-14 shrink-0">
+                        {renderForecastIcon(day, 'w-5 h-5 shrink-0')}
+                        {typeof day.precipProbPct === 'number' && (
+                          <span
+                            className={`text-[10px] tabular-nums ${
+                              isSelected
+                                ? 'text-cyan-300'
+                                : day.precipProbPct >= 40
+                                ? 'text-cyan-700 dark:text-cyan-400 font-bold'
+                                : 'text-zinc-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            {day.precipProbPct}%
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Temperature Range Bar */}
+                      <div className="flex-1 flex items-center gap-2 min-w-0">
+                        <span
+                          className={`text-[11px] tabular-nums w-9 text-end shrink-0 ${
+                            isSelected ? 'text-zinc-300' : 'text-zinc-500 dark:text-zinc-400'
+                          }`}
+                        >
+                          {formatTemperature(day.tempMin, tempUnit)}
+                        </span>
+                        <div
+                          className={`relative h-1.5 flex-1 rounded-full overflow-hidden ${
+                            isSelected ? 'bg-white/20' : 'bg-zinc-300 dark:bg-zinc-800'
+                          }`}
+                        >
+                          <div
+                            className="absolute top-0 bottom-0 rounded-full bg-gradient-to-r from-cyan-400 via-amber-400 to-orange-500"
+                            style={{ left: `${barLeft}%`, width: `${barWidth}%` }}
+                          />
+                        </div>
+                        <span className="text-xs font-bold tabular-nums w-9 shrink-0">
+                          {formatTemperature(day.tempMax, tempUnit)}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeDay && (
+                <div className="p-4 rounded-xl border border-zinc-300 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/60 flex flex-wrap items-center justify-between gap-4 text-xs font-mono">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {renderForecastIcon(activeDay, 'w-7 h-7 shrink-0')}
+                    <div className="min-w-0">
+                      <div className="font-bold text-sm font-display text-zinc-950 dark:text-white truncate">
+                        {activeDay.dayOffset === 0
+                          ? t.weatherToday
+                          : activeDay.dayOffset === 1
+                          ? t.weatherTomorrow
+                          : activeDay.dayName}
+                        {activeDay.date ? ` · ${activeDay.date}` : ''}
+                      </div>
+                      <div className="text-zinc-600 dark:text-zinc-400 truncate">
+                        {activeDay.condition}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-0.5 truncate">
-                    {day.windKmh} km/h · {day.condition}
+
+                  <div className="flex flex-wrap items-center gap-4 tabular-nums">
+                    <div>
+                      <span className="text-zinc-500 dark:text-zinc-400 me-1">High / Low:</span>
+                      <strong className="text-zinc-950 dark:text-white">
+                        {formatTemperature(activeDay.tempMax, tempUnit)} /{' '}
+                        {formatTemperature(activeDay.tempMin, tempUnit)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span className="text-zinc-500 dark:text-zinc-400 me-1">Wind:</span>
+                      <strong className="text-zinc-950 dark:text-white">{activeDay.windKmh} km/h</strong>
+                    </div>
+                    {typeof activeDay.precipProbPct === 'number' && (
+                      <div>
+                        <span className="text-zinc-500 dark:text-zinc-400 me-1">Precip:</span>
+                        <strong className="text-cyan-700 dark:text-cyan-400">
+                          {activeDay.precipProbPct}%
+                        </strong>
+                      </div>
+                    )}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

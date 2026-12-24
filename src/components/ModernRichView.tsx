@@ -9,6 +9,7 @@ import {
   Globe,
   FlaskConical,
   Trophy,
+  Clapperboard,
   Newspaper,
 } from 'lucide-react';
 import { NewsArticle, NewsCategory, TemperatureUnit, WeatherLocation } from '../types/news';
@@ -50,6 +51,8 @@ function getCategoryIcon(cat: NewsCategory) {
       return FlaskConical;
     case 'Sports':
       return Trophy;
+    case 'Entertainment':
+      return Clapperboard;
     default:
       return Newspaper;
   }

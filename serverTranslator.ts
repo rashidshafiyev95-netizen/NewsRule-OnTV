@@ -788,13 +788,65 @@ export async function searchWeatherLocations(query: string): Promise<WeatherLoca
   return presetMatches;
 }
 
+function formatShortDateLabel(dateIso: string | undefined, offset: number): string {
+  try {
+    const dt = dateIso
+      ? new Date(`${dateIso}T12:00:00Z`)
+      : new Date(Date.now() + offset * 86400000);
+    return dt.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+  } catch {
+    return `Day ${offset + 1}`;
+  }
+}
+
+function buildFallback10DayForecast(
+  baseTemp: number,
+  baseWind: number,
+  baseCondition: string
+): WeatherForecastDay[] {
+  const offsets = [0, 2, 1, -1, 0, 2, 3, 1, -1, 1];
+  const conditions = [
+    baseCondition,
+    'Mostly Clear',
+    'Partly Cloudy',
+    'Scattered Clouds',
+    'Mild Breeze',
+    'Sunny & Clear',
+    'Light Showers',
+    'Partly Cloudy',
+    'Breezy & Cool',
+    'Mostly Sunny',
+  ];
+  const precip = [10, 5, 15, 25, 20, 5, 55, 20, 30, 10];
+  const codes = [2, 1, 2, 3, 2, 0, 61, 2, 3, 1];
+
+  return offsets.map((delta, i) => {
+    const iso = new Date(Date.now() + i * 86400000).toISOString().slice(0, 10);
+    return {
+      dayOffset: i,
+      dayName: getWeekdayShort(iso, i),
+      date: formatShortDateLabel(iso, i),
+      tempMax: baseTemp + delta,
+      tempMin: baseTemp + delta - 5,
+      windKmh: Math.max(6, baseWind + (i % 3 === 0 ? 2 : -2)),
+      precipProbPct: precip[i],
+      weatherCode: codes[i],
+      condition: conditions[i],
+    };
+  });
+}
+
 async function fetchLiveOpenMeteoWeather(loc: WeatherLocation): Promise<WeatherReport | null> {
   try {
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
       String(loc.lat)
     )}&longitude=${encodeURIComponent(
       String(loc.lon)
-    )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max&timezone=auto&forecast_days=4`;
+    )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,precipitation_probability_max&timezone=auto&forecast_days=10`;
 
     const res = await fetch(url, {
       headers: { 'User-Agent': 'NewsRuleTV/2.0 (Global Weather)' },
@@ -817,6 +869,7 @@ async function fetchLiveOpenMeteoWeather(loc: WeatherLocation): Promise<WeatherR
         temperature_2m_max?: number[];
         temperature_2m_min?: number[];
         wind_speed_10m_max?: number[];
+        precipitation_probability_max?: number[];
       };
     };
 
@@ -838,24 +891,25 @@ async function fetchLiveOpenMeteoWeather(loc: WeatherLocation): Promise<WeatherR
     const windName = loc.windLabel || 'Surface Wind';
     const forecast: WeatherForecastDay[] = [];
     const times = json.daily?.time || [];
-    for (let i = 0; i < Math.min(3, times.length); i++) {
+    for (let i = 0; i < Math.min(10, times.length); i++) {
       const fCode = json.daily?.weather_code?.[i] ?? wmoCode;
+      const rawPrecip = json.daily?.precipitation_probability_max?.[i];
       forecast.push({
         dayOffset: i,
         dayName: getWeekdayShort(times[i], i),
+        date: formatShortDateLabel(times[i], i),
         tempMax: Math.round(json.daily?.temperature_2m_max?.[i] ?? temp),
         tempMin: Math.round(json.daily?.temperature_2m_min?.[i] ?? temp - 4),
         windKmh: Math.round(json.daily?.wind_speed_10m_max?.[i] ?? windKmh),
+        precipProbPct:
+          typeof rawPrecip === 'number' ? Math.max(0, Math.min(100, Math.round(rawPrecip))) : undefined,
+        weatherCode: fCode,
         condition: describeWmoCode(fCode).condition,
       });
     }
 
     if (forecast.length === 0) {
-      forecast.push(
-        { dayOffset: 0, dayName: 'TODAY', tempMax: temp, tempMin: temp - 4, windKmh, condition },
-        { dayOffset: 1, dayName: 'TOMORROW', tempMax: temp + 2, tempMin: temp - 3, windKmh, condition },
-        { dayOffset: 2, dayName: 'DAY +2', tempMax: temp + 1, tempMin: temp - 4, windKmh, condition }
-      );
+      forecast.push(...buildFallback10DayForecast(temp, windKmh, condition));
     }
 
     const highToday = forecast[0]?.tempMax ?? temp;
@@ -947,11 +1001,7 @@ export async function getLocalizedWeatherForLocation(options: {
         ).toLowerCase()} breeze near 16 km/h with seasonal daytime temperatures.`,
         'Adaptable layered clothing is recommended for evening outdoor transit.',
       ],
-      forecast: [
-        { dayOffset: 0, dayName: 'TODAY', tempMax: 18, tempMin: 13, windKmh: 16, condition: 'Partly Cloudy' },
-        { dayOffset: 1, dayName: 'TOMORROW', tempMax: 20, tempMin: 14, windKmh: 14, condition: 'Mostly Clear' },
-        { dayOffset: 2, dayName: 'DAY +2', tempMax: 19, tempMin: 13, windKmh: 15, condition: 'Mild Breeze' },
-      ],
+      forecast: buildFallback10DayForecast(18, 16, 'Partly Cloudy'),
       isLive: false,
       updatedAt: new Date().toISOString(),
     };

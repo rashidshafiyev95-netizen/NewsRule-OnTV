@@ -151,9 +151,12 @@ export interface WeatherLocation {
 export interface WeatherForecastDay {
   dayOffset: number;
   dayName: string;
+  date?: string;
   tempMax: number;
   tempMin: number;
   windKmh: number;
+  precipProbPct?: number;
+  weatherCode?: number;
   condition: string;
 }
 
