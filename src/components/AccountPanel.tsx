@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Check,
@@ -53,6 +53,8 @@ interface AccountPanelProps {
   onSaveToCloud: () => Promise<void>;
   onLoadFromCloud: () => Promise<void>;
   onDeleteAccountData: () => Promise<void>;
+  prefillEmail?: string | null;
+  onClearPrefillEmail?: () => void;
 }
 
 const EQUAL_FEATURES = [
@@ -155,6 +157,8 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
   onSaveToCloud,
   onLoadFromCloud,
   onDeleteAccountData,
+  prefillEmail,
+  onClearPrefillEmail,
 }) => {
   const [confirmDelete, setConfirmDelete] = useState<boolean>(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -174,6 +178,21 @@ export const AccountPanel: React.FC<AccountPanelProps> = ({
   const [displayNameInput, setDisplayNameInput] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [verificationSent, setVerificationSent] = useState<boolean>(false);
+
+  useEffect(() => {
+    setVerificationSent(false);
+    setConfirmDelete(false);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (prefillEmail) {
+      setEmailMode('signin');
+      setEmailInput(prefillEmail);
+      setPasswordInput('');
+      setActionMessage(`Enter the password for ${prefillEmail} below to finish switching.`);
+      onClearPrefillEmail?.();
+    }
+  }, [prefillEmail, onClearPrefillEmail]);
 
   const callbackUrl = `https://${FIREBASE_AUTH_DOMAIN}/__/auth/handler`;
 

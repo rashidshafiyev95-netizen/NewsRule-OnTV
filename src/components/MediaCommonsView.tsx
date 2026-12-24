@@ -33,6 +33,8 @@ interface MediaCommonsViewProps {
   profile: DeviceProfile;
   pinnedAmbientIds: string[];
   onPinToAmbient: (item: MediaCommonsItem) => void;
+  activeThemeImageUrl?: string;
+  onUseAsTheme?: (item: MediaCommonsItem) => void;
 }
 
 const TOPIC_PRESETS = [
@@ -58,6 +60,8 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
   profile,
   pinnedAmbientIds,
   onPinToAmbient,
+  activeThemeImageUrl,
+  onUseAsTheme,
 }) => {
   const [query, setQuery] = useState<string>('Baku Caspian');
   const [searchInput, setSearchInput] = useState<string>('Baku Caspian');
@@ -484,21 +488,54 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {selectedItem.mediaType === 'image' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundFx.playSelect();
-                          onPinToAmbient(selectedItem);
-                        }}
-                        className={`px-3.5 py-2 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-colors ${
-                          isPinned
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950'
-                        }`}
-                      >
-                        {isPinned ? <Check className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-                        <span>{isPinned ? t.pinnedToAmbientLabel : t.useInAmbientLabel}</span>
-                      </button>
+                      <>
+                        {onUseAsTheme && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundFx.playSelect();
+                              onUseAsTheme(selectedItem);
+                            }}
+                            className={`px-3.5 py-2 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-colors ${
+                              activeThemeImageUrl &&
+                              (activeThemeImageUrl === selectedItem.thumbUrl ||
+                                activeThemeImageUrl === selectedItem.url)
+                                ? 'bg-emerald-600 text-white'
+                                : 'border border-zinc-300 hover:border-zinc-500 text-zinc-900 dark:border-zinc-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {activeThemeImageUrl &&
+                            (activeThemeImageUrl === selectedItem.thumbUrl ||
+                              activeThemeImageUrl === selectedItem.url) ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <ImageIcon className="w-3.5 h-3.5" />
+                            )}
+                            <span>
+                              {activeThemeImageUrl &&
+                              (activeThemeImageUrl === selectedItem.thumbUrl ||
+                                activeThemeImageUrl === selectedItem.url)
+                                ? 'Active Theme'
+                                : 'Use as Theme'}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.playSelect();
+                            onPinToAmbient(selectedItem);
+                          }}
+                          className={`px-3.5 py-2 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 transition-colors ${
+                            isPinned
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950'
+                          }`}
+                        >
+                          {isPinned ? <Check className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                          <span>{isPinned ? t.pinnedToAmbientLabel : t.useInAmbientLabel}</span>
+                        </button>
+                      </>
                     )}
 
                     <button

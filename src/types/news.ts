@@ -223,3 +223,14 @@ export interface AppVersionInfo {
   errorDetail?: string;
   online: boolean;
 }
+
+export interface CustomThemeSettings {
+  enabled: boolean;
+  imageUrl: string;
+  title: string;
+  source: 'builtin' | 'mediacommons' | 'upload';
+  dimOpacity: number;
+  blurPx: number;
+  baseTone: 'dark' | 'light';
+  updatedAt: string;
+}

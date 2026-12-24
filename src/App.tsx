@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import {
   CursorSettings,
+  CustomThemeSettings,
   DeviceProfile,
   ProfileOverride,
   HardwareMetrics,
@@ -112,6 +113,12 @@ import {
   upsertCloudFamilyEntry,
 } from './services/familyAccounts';
 import { FamilySwitcherPopover } from './components/FamilySwitcherPopover';
+import {
+  DEFAULT_CUSTOM_THEME,
+  clearSavedCustomTheme,
+  getSavedCustomTheme,
+  saveCustomTheme,
+} from './services/customTheme';
 import type { SignInProviderId } from './lib/firebase';
 
 const CATEGORIES: NewsCategory[] = [
@@ -146,6 +153,7 @@ export default function App() {
   const [showPlayReviewModal, setShowPlayReviewModal] = useState<boolean>(false);
   const [showSettingsModal, setShowSettingsModal] = useState<boolean>(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
+  const [prefillEmailRequest, setPrefillEmailRequest] = useState<string | null>(null);
   const [showVoiceModal, setShowVoiceModal] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -166,6 +174,14 @@ export default function App() {
       return 'dark';
     }
   });
+  const [customTheme, setCustomTheme] = useState<CustomThemeSettings>(() =>
+    getSavedCustomTheme()
+  );
+  const effectiveTheme: 'dark' | 'white-contrast' = customTheme.enabled
+    ? customTheme.baseTone === 'light'
+      ? 'white-contrast'
+      : 'dark'
+    : theme;
   const [screensaverTimeoutSec, setScreensaverTimeoutSec] = useState<number>(() => {
     try {
       const saved = localStorage.getItem('newsrule_screensaver_timeout');
@@ -379,7 +395,7 @@ export default function App() {
 
   // Sync Dark / White Contrast, Text Scale, and Reduce Motion classes on <html>
   useEffect(() => {
-    if (theme === 'dark') {
+    if (effectiveTheme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
@@ -389,7 +405,7 @@ export default function App() {
     } catch {
       // Storage ignore
     }
-  }, [theme]);
+  }, [effectiveTheme, theme]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('large-tv-text', textScale === 'large');
@@ -399,9 +415,50 @@ export default function App() {
     document.documentElement.classList.toggle('reduce-motion-ui', reduceMotion);
   }, [reduceMotion]);
 
-  const handleToggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'white-contrast' : 'dark'));
+  const handleChangeCustomTheme = useCallback((next: CustomThemeSettings): { ok: boolean; error?: string } => {
+    const res = saveCustomTheme(next);
+    if (res.ok) {
+      setCustomTheme(next);
+    }
+    return res;
   }, []);
+
+  const handleResetCustomTheme = useCallback(() => {
+    clearSavedCustomTheme();
+    setCustomTheme(DEFAULT_CUSTOM_THEME);
+  }, []);
+
+  const handleUseMediaCommonsAsTheme = useCallback((item: MediaCommonsItem) => {
+    const url = item.thumbUrl || item.url;
+    if (!url) return;
+    const next: CustomThemeSettings = {
+      ...customTheme,
+      enabled: true,
+      imageUrl: url,
+      title: item.title || 'MediaCommons Photo',
+      source: 'mediacommons',
+      updatedAt: new Date().toISOString(),
+    };
+    const res = saveCustomTheme(next);
+    if (res.ok) {
+      setCustomTheme(next);
+    }
+  }, [customTheme]);
+
+  const handleToggleTheme = useCallback(() => {
+    if (customTheme.enabled) {
+      const nextTone: 'dark' | 'light' = customTheme.baseTone === 'dark' ? 'light' : 'dark';
+      const next: CustomThemeSettings = {
+        ...customTheme,
+        baseTone: nextTone,
+        updatedAt: new Date().toISOString(),
+      };
+      setCustomTheme(next);
+      saveCustomTheme(next);
+      return;
+    }
+    setTheme((prev) => (prev === 'dark' ? 'white-contrast' : 'dark'));
+  }, [customTheme]);
 
   const handleChangeScreensaverTimeout = useCallback((sec: number) => {
     setScreensaverTimeoutSec(sec);
@@ -633,6 +690,8 @@ export default function App() {
     } catch {
       // Storage ignore
     }
+    clearSavedCustomTheme();
+    setCustomTheme(DEFAULT_CUSTOM_THEME);
     setShowFirstTimeSetup(true);
     speechAnchor.stop();
     soundFx.stopStartupAmbience();
@@ -868,7 +927,9 @@ export default function App() {
     setIsAccountSyncing(true);
     setAccountSyncError(null);
     try {
-      await saveUserPreferences(authUser, getCurrentSyncedPrefs());
+      const current = getCurrentSyncedPrefs();
+      await saveUserPreferences(authUser, current);
+      setFamilyEntries(upsertCloudFamilyEntry(authUser, undefined, current));
       setLastCloudSyncAt(new Date().toISOString());
     } catch (err) {
       setAccountSyncError('Could not save settings to cloud. Check connection and try again.');
@@ -886,6 +947,7 @@ export default function App() {
       const saved = await loadUserPreferences(authUser);
       if (saved) {
         applySyncedPrefs(saved);
+        setFamilyEntries(upsertCloudFamilyEntry(authUser, undefined, saved));
         setLastCloudSyncAt(new Date().toISOString());
       } else {
         setAccountSyncError('No saved cloud preferences found yet. Save your current settings first.');
@@ -984,12 +1046,9 @@ export default function App() {
       return;
     }
 
-    // Cloud family account
+    // Cloud family account — only apply cloud prefs after sign-in succeeds
     if (authUser && entry.firebaseUid === authUser.uid) {
       return;
-    }
-    if (entry.prefsSnapshot) {
-      applySyncedPrefs(entry.prefsSnapshot);
     }
     if (entry.firebaseProviderId === 'password' && entry.email) {
       if (authUser) {
@@ -997,6 +1056,7 @@ export default function App() {
         setAuthUser(null);
         setLastCloudSyncAt(null);
       }
+      setPrefillEmailRequest(entry.email);
       setSettingsInitialTab('account');
       setShowSettingsModal(true);
       return { prefillEmail: entry.email };
@@ -1308,60 +1368,46 @@ export default function App() {
     }
   };
 
-  // TV D-Pad Navigation Handler
+  // TV D-Pad Navigation Handler (Side news bar on both Legacy Lite and Modern Rich)
   const handleNavigate = useCallback(
     (direction: 'up' | 'down' | 'left' | 'right') => {
       if (activeArticle) return;
 
-      if (activeProfile === 'LEGACY_LITE') {
-        if (direction === 'left') {
-          setFocusZone('menu');
-        } else if (direction === 'right') {
-          setFocusZone('content');
-        } else if (direction === 'up') {
-          if (focusZone === 'menu') {
-            const catIdx = visibleCategories.indexOf(activeCategory);
-            if (catIdx > 0) {
-              setActiveCategory(visibleCategories[catIdx - 1]);
-              setFocusedIndex(0);
-            }
-          } else {
-            setFocusedIndex((prev) => (prev > 0 ? prev - 1 : 0));
-          }
-        } else if (direction === 'down') {
-          if (focusZone === 'menu') {
-            const catIdx = visibleCategories.indexOf(activeCategory);
-            if (catIdx < visibleCategories.length - 1) {
-              setActiveCategory(visibleCategories[catIdx + 1]);
-              setFocusedIndex(0);
-            }
-          } else {
-            setFocusedIndex((prev) => (prev < filteredArticles.length - 1 ? prev + 1 : prev));
-          }
-        }
+      const isRtl = langMeta.dir === 'rtl';
+      const toMenuDir = isRtl ? 'right' : 'left';
+      const toContentDir = isRtl ? 'left' : 'right';
+
+      if (direction === toMenuDir) {
+        setFocusZone('menu');
         return;
       }
-
-      // Modern Rich Profile Navigation
-      if (direction === 'down') {
-        setFocusedIndex((prev) => (prev < filteredArticles.length - 1 ? prev + 1 : prev));
-      } else if (direction === 'up') {
-        setFocusedIndex((prev) => (prev > 0 ? prev - 1 : 0));
-      } else if (direction === 'right') {
-        const catIdx = visibleCategories.indexOf(activeCategory);
-        if (catIdx < visibleCategories.length - 1) {
-          setActiveCategory(visibleCategories[catIdx + 1]);
-          setFocusedIndex(0);
+      if (direction === toContentDir) {
+        setFocusZone('content');
+        return;
+      }
+      if (direction === 'up') {
+        if (focusZone === 'menu') {
+          const catIdx = visibleCategories.indexOf(activeCategory);
+          if (catIdx > 0) {
+            setActiveCategory(visibleCategories[catIdx - 1]);
+            setFocusedIndex(0);
+          }
+        } else {
+          setFocusedIndex((prev) => (prev > 0 ? prev - 1 : 0));
         }
-      } else if (direction === 'left') {
-        const catIdx = visibleCategories.indexOf(activeCategory);
-        if (catIdx > 0) {
-          setActiveCategory(visibleCategories[catIdx - 1]);
-          setFocusedIndex(0);
+      } else if (direction === 'down') {
+        if (focusZone === 'menu') {
+          const catIdx = visibleCategories.indexOf(activeCategory);
+          if (catIdx < visibleCategories.length - 1) {
+            setActiveCategory(visibleCategories[catIdx + 1]);
+            setFocusedIndex(0);
+          }
+        } else {
+          setFocusedIndex((prev) => (prev < filteredArticles.length - 1 ? prev + 1 : prev));
         }
       }
     },
-    [activeArticle, activeProfile, focusZone, activeCategory, visibleCategories, filteredArticles.length]
+    [activeArticle, langMeta.dir, focusZone, activeCategory, visibleCategories, filteredArticles.length]
   );
 
   const handleSelectCurrent = useCallback(() => {
@@ -1374,13 +1420,14 @@ export default function App() {
       showSecurityModal ||
       showLanguageModal ||
       showPlayReviewModal ||
+      showFamilyPopover ||
       Boolean(pendingLockedTarget)
     ) {
       return;
     }
     if (activeArticle) return;
 
-    if (activeProfile === 'LEGACY_LITE' && focusZone === 'menu') {
+    if (focusZone === 'menu') {
       setFocusZone('content');
       return;
     }
@@ -1407,9 +1454,9 @@ export default function App() {
     showSecurityModal,
     showLanguageModal,
     showPlayReviewModal,
+    showFamilyPopover,
     pendingLockedTarget,
     activeArticle,
-    activeProfile,
     focusZone,
     filteredArticles,
     focusedIndex,
@@ -1417,6 +1464,10 @@ export default function App() {
 
   const handleBack = useCallback(() => {
     if (showFirstTimeSetup) return;
+    if (showFamilyPopover) {
+      setShowFamilyPopover(false);
+      return;
+    }
     if (pendingLockedTarget) {
       setPendingLockedTarget(null);
       return;
@@ -1457,7 +1508,7 @@ export default function App() {
       setShowSecurityModal(false);
       return;
     }
-    if (activeProfile === 'LEGACY_LITE' && focusZone === 'content') {
+    if (focusZone === 'content') {
       setFocusZone('menu');
       return;
     }
@@ -1467,6 +1518,7 @@ export default function App() {
     }
   }, [
     showFirstTimeSetup,
+    showFamilyPopover,
     pendingLockedTarget,
     activeArticle,
     showVoiceModal,
@@ -1477,7 +1529,6 @@ export default function App() {
     showTermsModal,
     showDiagnosticsModal,
     showSecurityModal,
-    activeProfile,
     focusZone,
     activeCategory,
   ]);
@@ -1494,7 +1545,8 @@ export default function App() {
         showMediaCommons ||
         showSettingsModal ||
         showVoiceModal ||
-        showTeletext
+        showTeletext ||
+        showFamilyPopover
       ) {
         return;
       }
@@ -1671,6 +1723,7 @@ export default function App() {
     showSettingsModal,
     showVoiceModal,
     showTeletext,
+    showFamilyPopover,
     showLanguageModal,
     pendingLockedTarget,
     activeArticle,
@@ -1785,14 +1838,42 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen w-full flex flex-col select-none text-zinc-950 dark:text-zinc-100 ${
-        isLegacy
+      className={`relative min-h-screen w-full flex flex-col select-none text-zinc-950 dark:text-zinc-100 ${
+        customTheme.enabled && customTheme.imageUrl
+          ? 'bg-transparent font-sans'
+          : isLegacy
           ? 'bg-white dark:bg-black font-mono transition-none'
           : 'bg-white dark:bg-[#08080a] font-sans'
       }`}
     >
+      {/* Full-Viewport Custom Photo Theme Background Layer */}
+      {customTheme.enabled && customTheme.imageUrl && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 -z-10 overflow-hidden pointer-events-none"
+        >
+          <img
+            src={customTheme.imageUrl}
+            alt=""
+            className="w-full h-full object-cover scale-105"
+            style={{
+              filter: customTheme.blurPx > 0 ? `blur(${customTheme.blurPx}px)` : undefined,
+            }}
+          />
+          <div
+            className="absolute inset-0 transition-colors"
+            style={{
+              backgroundColor:
+                customTheme.baseTone === 'light'
+                  ? `rgba(255, 255, 255, ${customTheme.dimOpacity})`
+                  : `rgba(8, 8, 12, ${customTheme.dimOpacity})`,
+            }}
+          />
+        </div>
+      )}
+
       {/* Custom Configurable TV Pointer Cursor */}
-      <TvCursor settings={cursorSettings} theme={theme} />
+      <TvCursor settings={cursorSettings} theme={effectiveTheme} />
 
       {/* First-Time Boot Setup Screen (only runs once until completed or factory reset) */}
       <FirstTimeSetupScreen
@@ -1827,6 +1908,25 @@ export default function App() {
         onChangeCursorSettings={handleChangeCursorSettings}
         soundFxEnabled={soundFxEnabled}
         onToggleSoundFx={handleToggleSoundFx}
+        authUser={authUser}
+        authReady={authReady}
+        isAccountSyncing={isAccountSyncing}
+        lastCloudSyncAt={lastCloudSyncAt}
+        accountSyncError={accountSyncError}
+        familyEntries={familyEntries}
+        activeLocalProfileId={activeLocalProfileId}
+        onSwitchFamilyEntry={handleSwitchFamilyEntry}
+        onSwitchToGuest={handleSwitchToGuest}
+        onAddLocalProfile={handleAddLocalProfile}
+        onRemoveFamilyEntry={handleRemoveFamilyEntry}
+        onSignIn={handleSignInAccount}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onSendPasswordReset={handleSendPasswordReset}
+        onSignOut={handleSignOutAccount}
+        onSavePrefsToCloud={handleSavePrefsToCloud}
+        onLoadPrefsFromCloud={handleLoadPrefsFromCloud}
+        onDeleteAccountData={handleDeleteAccountData}
       />
 
       {/* Broadcast Startup Intro Animation */}
@@ -1837,7 +1937,7 @@ export default function App() {
         profile={activeProfile}
         profileOverride={profileMode}
         hardwareSpecs={hardwareSpecs}
-        theme={theme}
+        theme={effectiveTheme}
         articles={filteredArticles}
         screensaverTimeoutSec={screensaverTimeoutSec}
         onSelectLeadArticle={(article) => setActiveArticle(article)}
@@ -1884,6 +1984,8 @@ export default function App() {
         profile={activeProfile}
         pinnedAmbientIds={pinnedAmbientMedia.map((m) => m.id)}
         onPinToAmbient={handlePinAmbientMedia}
+        activeThemeImageUrl={customTheme.enabled ? customTheme.imageUrl : undefined}
+        onUseAsTheme={handleUseMediaCommonsAsTheme}
       />
 
       {/* OLED / Plasma Burn-In Pixel-Shift Screensaver */}
@@ -1906,7 +2008,13 @@ export default function App() {
       />
 
       {/* Top Bar Contract: 3-Zone Architecture */}
-      <header className="sticky top-0 z-30 px-6 lg:px-12 py-3.5 border-b border-zinc-300 dark:border-zinc-800/80 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md flex items-center justify-between gap-8">
+      <header
+        className={`sticky top-0 z-30 px-6 lg:px-12 py-3.5 border-b border-zinc-300 dark:border-zinc-800/80 backdrop-blur-md flex items-center justify-between gap-8 ${
+          customTheme.enabled
+            ? 'bg-white/75 dark:bg-zinc-950/75'
+            : 'bg-white/95 dark:bg-zinc-950/95'
+        }`}
+      >
         {/* Zone 1: Brand Wordmark (Click to replay startup slate) */}
         <button
           type="button"
@@ -2187,7 +2295,7 @@ export default function App() {
       </header>
 
       {/* Main Broadcast Stage */}
-      <main dir={langMeta.dir} className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-8 flex flex-col">
+      <main dir={langMeta.dir} className="flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col">
         {isLegacy ? (
           <LegacyLiteView
             articles={filteredArticles}
@@ -2219,6 +2327,8 @@ export default function App() {
               setFocusedIndex(0);
             }}
             categories={visibleCategories}
+            focusZone={focusZone}
+            onSetFocusZone={(zone) => setFocusZone(zone)}
             language={currentLanguage}
             tempUnit={tempUnit}
             weatherLocation={weatherLocation}
@@ -2300,7 +2410,7 @@ export default function App() {
         currentProfile={activeProfile}
         isTeletextOpen={showTeletext}
         currentLanguage={currentLanguage}
-        currentTheme={theme}
+        currentTheme={effectiveTheme}
       />
 
       {/* Article Detail Reader Modal */}
@@ -2377,8 +2487,11 @@ export default function App() {
         onClose={() => {
           setShowSettingsModal(false);
           setSettingsInitialTab(undefined);
+          setPrefillEmailRequest(null);
         }}
         initialTab={settingsInitialTab}
+        prefillEmail={prefillEmailRequest}
+        onClearPrefillEmail={() => setPrefillEmailRequest(null)}
         authUser={authUser}
         authReady={authReady}
         isAccountSyncing={isAccountSyncing}
@@ -2400,8 +2513,19 @@ export default function App() {
         onRemoveFamilyEntry={handleRemoveFamilyEntry}
         language={currentLanguage}
         onOpenLanguageModal={() => setShowLanguageModal(true)}
-        theme={theme}
-        onChangeTheme={(next) => setTheme(next)}
+        theme={effectiveTheme}
+        onChangeTheme={(next) => {
+          if (customTheme.enabled) {
+            const disabled: CustomThemeSettings = { ...customTheme, enabled: false };
+            setCustomTheme(disabled);
+            saveCustomTheme(disabled);
+          }
+          setTheme(next);
+        }}
+        customTheme={customTheme}
+        onChangeCustomTheme={handleChangeCustomTheme}
+        onResetCustomTheme={handleResetCustomTheme}
+        onOpenMediaCommons={() => setShowMediaCommons(true)}
         profileMode={profileMode}
         activeProfile={activeProfile}
         hardwareSpecs={hardwareSpecs}

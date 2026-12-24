@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,6 +18,7 @@ import {
   SunMoon,
   Thermometer,
   Tv,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -50,6 +52,9 @@ import {
 import { PRESET_WEATHER_LOCATIONS } from '../services/weatherLocations';
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
+import { AccountPanel } from './AccountPanel';
+import type { SignInProviderId } from '../lib/firebase';
+import type { SavedFamilyEntry } from '../services/familyAccounts';
 
 interface FirstTimeSetupScreenProps {
   isOpen: boolean;
@@ -76,9 +81,30 @@ interface FirstTimeSetupScreenProps {
   onChangeCursorSettings: (next: CursorSettings) => void;
   soundFxEnabled: boolean;
   onToggleSoundFx: (enabled: boolean) => void;
+  authUser: FirebaseUser | null;
+  authReady: boolean;
+  isAccountSyncing: boolean;
+  lastCloudSyncAt: string | null;
+  accountSyncError: string | null;
+  familyEntries: SavedFamilyEntry[];
+  activeLocalProfileId: string | null;
+  onSwitchFamilyEntry: (entry: SavedFamilyEntry) => Promise<{ prefillEmail?: string } | void>;
+  onSwitchToGuest: () => Promise<void>;
+  onAddLocalProfile: (displayName: string, accentColor: string) => void;
+  onRemoveFamilyEntry: (entryId: string) => void;
+  onSignIn: (providerId: SignInProviderId) => Promise<void>;
+  onEmailSignIn: (email: string, password: string) => Promise<void>;
+  onEmailSignUp: (email: string, password: string, displayName: string) => Promise<void>;
+  onSendPasswordReset: (email: string) => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onSavePrefsToCloud: () => Promise<void>;
+  onLoadPrefsFromCloud: () => Promise<void>;
+  onDeleteAccountData: () => Promise<void>;
 }
 
-const TOTAL_STEPS = 4;
+const TOTAL_STEPS = 5;
+const ACCOUNTS_STEP = 3;
+const READY_STEP = 4;
 
 const QUICK_LANGUAGES: Array<{ code: AppLanguage; native: string; english: string }> = [
   { code: 'en', native: 'English', english: 'English' },
@@ -116,6 +142,25 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
   onChangeCursorSettings,
   soundFxEnabled,
   onToggleSoundFx,
+  authUser,
+  authReady,
+  isAccountSyncing,
+  lastCloudSyncAt,
+  accountSyncError,
+  familyEntries,
+  activeLocalProfileId,
+  onSwitchFamilyEntry,
+  onSwitchToGuest,
+  onAddLocalProfile,
+  onRemoveFamilyEntry,
+  onSignIn,
+  onEmailSignIn,
+  onEmailSignUp,
+  onSendPasswordReset,
+  onSignOut,
+  onSavePrefsToCloud,
+  onLoadPrefsFromCloud,
+  onDeleteAccountData,
 }) => {
   const [step, setStep] = useState<number>(0);
   const [hostOverride, setHostOverride] = useState<HostOverrideMode>(() => getHostOverrideMode());
@@ -134,6 +179,23 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
     () => detectHostEnvironment(hardwareSpecs, hostOverride),
     [hardwareSpecs, hostOverride]
   );
+
+  const accountSummaryLabel = useMemo(() => {
+    if (authUser) {
+      return authUser.displayName || authUser.email || 'Signed In';
+    }
+    if (activeLocalProfileId) {
+      const local = familyEntries.find((e) => e.id === activeLocalProfileId);
+      if (local) return local.displayName;
+    }
+    return 'Guest (Full Features)';
+  }, [authUser, activeLocalProfileId, familyEntries]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(0);
+    }
+  }, [isOpen]);
 
   // Clear completion animation timers on unmount
   useEffect(() => {
@@ -283,13 +345,16 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
 
       if (inInput) return;
 
-      if (e.key === 'ArrowRight') {
+      const nextKey = langMeta.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      const prevKey = langMeta.dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
+
+      if (e.key === nextKey) {
         if (step < TOTAL_STEPS - 1) {
           e.preventDefault();
           soundFx.playFocus();
           setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
         }
-      } else if (e.key === 'ArrowLeft') {
+      } else if (e.key === prevKey) {
         if (step > 0) {
           e.preventDefault();
           soundFx.playFocus();
@@ -300,7 +365,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isLanguageModalOpen, step, completionPhase, handleCompleteImmediately]);
+  }, [isOpen, isLanguageModalOpen, langMeta.dir, step, completionPhase, handleCompleteImmediately]);
 
   if (!isOpen) return null;
 
@@ -317,7 +382,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
     return <Monitor className="w-4 h-4 text-zinc-700 dark:text-zinc-300 shrink-0" />;
   };
 
-  const stepLabels = ['Language', 'Display', 'Weather & Time', 'Ready'];
+  const stepLabels = ['Language', 'Display', 'Weather & Time', 'Account', 'Ready'];
   const quickCities = PRESET_WEATHER_LOCATIONS.slice(0, 8);
 
   const handleHostOverride = (next: HostOverrideMode) => {
@@ -366,7 +431,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
           </div>
 
           {/* Chosen Setup Recap */}
-          <div className="w-full grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-950/70 text-xs font-mono animate-startup-slate">
+          <div className="w-full grid grid-cols-2 sm:grid-cols-5 gap-3 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-950/70 text-xs font-mono animate-startup-slate">
             <div>
               <div className="text-[10px] text-zinc-500 dark:text-zinc-500 uppercase">Language</div>
               <div className="font-bold truncate mt-0.5">{langMeta.nativeLabel}</div>
@@ -390,6 +455,10 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
             <div>
               <div className="text-[10px] text-zinc-500 dark:text-zinc-500 uppercase">Time Zone</div>
               <div className="font-bold truncate mt-0.5">{getResolvedTimeZoneName(timeZone)}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-zinc-500 dark:text-zinc-500 uppercase">Account</div>
+              <div className="font-bold truncate mt-0.5">{accountSummaryLabel}</div>
             </div>
           </div>
 
@@ -477,7 +546,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
 
         {/* Step Progress Indicator */}
         <div className="px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-950/60 flex items-center justify-between gap-2 shrink-0">
-          <div className="grid grid-cols-4 gap-2 w-full">
+          <div className="grid grid-cols-5 gap-2 w-full">
             {stepLabels.map((label, idx) => {
               const active = idx === step;
               const completed = idx < step;
@@ -919,8 +988,59 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
             </div>
           )}
 
-          {/* STEP 4: Cursor, Sound & Summary */}
-          {step === 3 && (
+          {/* STEP 4: Optional Accounts & Family Profiles */}
+          {step === ACCOUNTS_STEP && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold font-display flex items-center gap-2">
+                    <Users className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                    <span>Accounts & Family Profiles (Optional)</span>
+                  </h2>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                    Sign in to sync your preferences across devices or add family profiles on this TV. Guests get the exact same features.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playSelect();
+                    setStep(READY_STEP);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border-2 border-zinc-300 dark:border-zinc-700 hover:border-zinc-950 dark:hover:border-amber-400 text-xs font-mono font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5 shrink-0 transition-colors"
+                >
+                  <span>Skip for Now (Guest)</span>
+                  <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              </div>
+
+              <AccountPanel
+                user={authUser}
+                authReady={authReady}
+                isSyncing={isAccountSyncing}
+                lastSyncedAt={lastCloudSyncAt}
+                syncError={accountSyncError}
+                familyEntries={familyEntries}
+                activeLocalProfileId={activeLocalProfileId}
+                onSwitchFamilyEntry={onSwitchFamilyEntry}
+                onSwitchToGuest={onSwitchToGuest}
+                onAddLocalProfile={onAddLocalProfile}
+                onRemoveFamilyEntry={onRemoveFamilyEntry}
+                onSignIn={onSignIn}
+                onEmailSignIn={onEmailSignIn}
+                onEmailSignUp={onEmailSignUp}
+                onSendPasswordReset={onSendPasswordReset}
+                onSignOut={onSignOut}
+                onSaveToCloud={onSavePrefsToCloud}
+                onLoadFromCloud={onLoadPrefsFromCloud}
+                onDeleteAccountData={onDeleteAccountData}
+              />
+            </div>
+          )}
+
+          {/* STEP 5: Cursor, Sound & Summary */}
+          {step === READY_STEP && (
             <div className="space-y-6">
               <div>
                 <h2 className="text-lg font-bold font-display flex items-center gap-2">
@@ -1018,7 +1138,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
                 <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2.5 font-bold">
                   Your Setup Summary
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs font-mono">
                   <div>
                     <div className="text-zinc-500 dark:text-zinc-400">Language</div>
                     <div className="font-bold mt-0.5 truncate">{langMeta.nativeLabel}</div>
@@ -1045,6 +1165,10 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
                       {getResolvedTimeZoneName(timeZone)}
                     </div>
                   </div>
+                  <div>
+                    <div className="text-zinc-500 dark:text-zinc-400">Account</div>
+                    <div className="font-bold mt-0.5 truncate">{accountSummaryLabel}</div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1062,7 +1186,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
             }}
             className="px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 disabled:opacity-40 disabled:pointer-events-none text-xs font-mono font-bold flex items-center gap-1.5"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
             <span>Back</span>
           </button>
 
@@ -1071,17 +1195,31 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
           </div>
 
           {step < TOTAL_STEPS - 1 ? (
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.playSelect();
-                setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
-              }}
-              className="px-5 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold flex items-center gap-1.5"
-            >
-              <span>Continue</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {step === ACCOUNTS_STEP && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playBack();
+                    setStep(READY_STEP);
+                  }}
+                  className="px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors"
+                >
+                  Skip This Step
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playSelect();
+                  setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
+                }}
+                className="px-5 py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold flex items-center gap-1.5"
+              >
+                <span>Continue</span>
+                <ArrowRight className="w-4 h-4 rtl:rotate-180" />
+              </button>
+            </div>
           ) : (
             <button
               type="button"

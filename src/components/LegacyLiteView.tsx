@@ -62,7 +62,7 @@ export const LegacyLiteView: React.FC<LegacyLiteViewProps> = ({
       <div className="flex-1 flex flex-col md:flex-row min-h-[580px]">
         {/* Left Side: Navigation Menu (25% Width) */}
         <div
-          className={`w-full md:w-1/4 flex flex-col p-4 border-b-2 md:border-b-0 md:border-r-2 border-zinc-900 dark:border-zinc-800 select-none transition-none bg-zinc-50 dark:bg-[#0a0a0c] ${
+          className={`w-full md:w-1/4 flex flex-col p-4 border-b-2 md:border-b-0 md:border-e-2 border-zinc-900 dark:border-zinc-800 select-none transition-none bg-zinc-50 dark:bg-[#0a0a0c] ${
             focusZone === 'menu' ? 'ring-2 ring-inset ring-zinc-950 dark:ring-amber-400' : ''
           }`}
           onClick={() => onSetFocusZone('menu')}
@@ -81,7 +81,7 @@ export const LegacyLiteView: React.FC<LegacyLiteViewProps> = ({
           </div>
 
           {/* Scrollable Category List */}
-          <div className="flex-1 space-y-1 overflow-y-auto pr-1">
+          <div className="flex-1 space-y-1 overflow-y-auto pe-1">
             <div className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400 uppercase tracking-wider mb-2 flex items-center justify-between">
               <span>{t.channelsTitle}</span>
               <span>[▲/▼]</span>
@@ -101,7 +101,7 @@ export const LegacyLiteView: React.FC<LegacyLiteViewProps> = ({
                     onSelectCategory(cat);
                     onSetFocusZone('content');
                   }}
-                  className={`w-full text-left px-3 py-2 rounded text-xs font-mono font-bold flex items-center justify-between border-2 transition-none ${
+                  className={`w-full text-start px-3 py-2 rounded text-xs font-mono font-bold flex items-center justify-between border-2 transition-none ${
                     isFocusedCategory
                       ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-black dark:border-white shadow-lg'
                       : isSelected

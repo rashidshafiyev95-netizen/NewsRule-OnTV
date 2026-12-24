@@ -35,6 +35,7 @@ import {
 import {
   CursorSettings,
   CursorSize,
+  CustomThemeSettings,
   DeviceProfile,
   HardwareMetrics,
   MediaCommonsItem,
@@ -68,6 +69,7 @@ import { soundFx } from '../services/soundFx';
 import { CURRENT_APP_VERSION } from '../services/deviceEnvironment';
 import { SupportUpdatesPanel } from './SupportUpdatesPanel';
 import { AccountPanel } from './AccountPanel';
+import { CustomThemePanel } from './CustomThemePanel';
 import type { SignInProviderId } from '../lib/firebase';
 import type { SavedFamilyEntry } from '../services/familyAccounts';
 
@@ -159,6 +161,12 @@ interface SettingsModalProps {
   onSwitchToGuest: () => Promise<void>;
   onAddLocalProfile: (displayName: string, accentColor: string) => void;
   onRemoveFamilyEntry: (entryId: string) => void;
+  customTheme: CustomThemeSettings;
+  onChangeCustomTheme: (next: CustomThemeSettings) => { ok: boolean; error?: string };
+  onResetCustomTheme: () => void;
+  onOpenMediaCommons?: () => void;
+  prefillEmail?: string | null;
+  onClearPrefillEmail?: () => void;
 }
 
 const VOICE_SPEED_OPTIONS = [
@@ -295,12 +303,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSwitchToGuest,
   onAddLocalProfile,
   onRemoveFamilyEntry,
+  customTheme,
+  onChangeCustomTheme,
+  onResetCustomTheme,
+  onOpenMediaCommons,
+  prefillEmail,
+  onClearPrefillEmail,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'general');
 
   useEffect(() => {
-    if (isOpen && initialTab) {
-      setActiveTab(initialTab);
+    if (isOpen) {
+      setActiveTab(initialTab || 'general');
     }
   }, [isOpen, initialTab]);
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
@@ -835,6 +849,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Custom Photo Theme (MediaCommons or Your Own Photo) */}
+                <CustomThemePanel
+                  customTheme={customTheme}
+                  onChangeCustomTheme={onChangeCustomTheme}
+                  onResetCustomTheme={onResetCustomTheme}
+                  onOpenMediaCommons={() => {
+                    onClose();
+                    onOpenMediaCommons?.();
+                  }}
+                />
 
                 {/* Hardware Display Profile */}
                 <div className="space-y-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
@@ -1749,6 +1774,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onSwitchToGuest={onSwitchToGuest}
                 onAddLocalProfile={onAddLocalProfile}
                 onRemoveFamilyEntry={onRemoveFamilyEntry}
+                prefillEmail={prefillEmail}
+                onClearPrefillEmail={onClearPrefillEmail}
               />
             )}
 
