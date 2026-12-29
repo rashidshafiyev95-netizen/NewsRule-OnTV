@@ -10,6 +10,7 @@ import {
   Radio,
   Clock,
   Globe,
+  Compass,
   Star,
   CloudSun,
   Cpu,
@@ -22,6 +23,7 @@ import {
   Lock,
   ShieldAlert,
   Mic,
+  Smile,
   User,
   X
 } from 'lucide-react';
@@ -86,7 +88,10 @@ import { MediaCommonsView } from './components/MediaCommonsView';
 import { SettingsModal, SettingsTab } from './components/SettingsModal';
 import { VoiceControlOverlay } from './components/VoiceControlOverlay';
 import { TvCursor } from './components/TvCursor';
+import { FirstBootScreen } from './components/FirstBootScreen';
 import { FirstTimeSetupScreen } from './components/FirstTimeSetupScreen';
+import { KidsModeView } from './components/KidsModeView';
+import { InternetBrowserModal } from './components/InternetBrowserModal';
 import { parseVoiceCommand } from './services/voiceCommands';
 import {
   SyncedUserPreferences,
@@ -156,6 +161,7 @@ export default function App() {
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab | undefined>(undefined);
   const [prefillEmailRequest, setPrefillEmailRequest] = useState<string | null>(null);
   const [showVoiceModal, setShowVoiceModal] = useState<boolean>(false);
+  const [showBrowser, setShowBrowser] = useState<boolean>(false);
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [isAccountSyncing, setIsAccountSyncing] = useState<boolean>(false);
@@ -340,10 +346,32 @@ export default function App() {
       lockMediaCommons: false,
     };
   });
+  const [kidsModeEnabled, setKidsModeEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_kids_mode_enabled') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [kidsScreenTimeMinutes, setKidsScreenTimeMinutes] = useState<number>(() => {
+    try {
+      const saved = parseInt(localStorage.getItem('newsrule_kids_screen_time_min') || '30', 10);
+      return [0, 15, 30, 45, 60].includes(saved) ? saved : 30;
+    } catch {
+      return 30;
+    }
+  });
   const [pendingLockedTarget, setPendingLockedTarget] = useState<'streamscout' | 'mediacommons' | null>(null);
   const [pinPromptInput, setPinPromptInput] = useState<string>('');
   const [pinPromptError, setPinPromptError] = useState<string | null>(null);
   const [showFirstTimeSetup, setShowFirstTimeSetup] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('newsrule_setup_completed_v1') !== 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [showFirstBootAnimation, setShowFirstBootAnimation] = useState<boolean>(() => {
     try {
       return localStorage.getItem('newsrule_setup_completed_v1') !== 'true';
     } catch {
@@ -637,6 +665,35 @@ export default function App() {
     }
   }, []);
 
+  const handleToggleKidsMode = useCallback((val: boolean) => {
+    setKidsModeEnabled(val);
+    try {
+      localStorage.setItem('newsrule_kids_mode_enabled', String(val));
+    } catch {
+      // Storage ignore
+    }
+    if (val) {
+      setShowSettingsModal(false);
+      setShowStreamScout(false);
+      setShowMediaCommons(false);
+      setShowTeletext(false);
+      setShowVoiceModal(false);
+      setShowBrowser(false);
+      setShowFamilyPopover(false);
+      setIsAmbientMode(false);
+      setActiveArticle(null);
+    }
+  }, []);
+
+  const handleChangeKidsScreenTimeMinutes = useCallback((mins: number) => {
+    setKidsScreenTimeMinutes(mins);
+    try {
+      localStorage.setItem('newsrule_kids_screen_time_min', String(mins));
+    } catch {
+      // Storage ignore
+    }
+  }, []);
+
   const handleClearOfflineCache = useCallback(() => {
     let removed = 0;
     try {
@@ -691,6 +748,8 @@ export default function App() {
       lockStreamScout: false,
       lockMediaCommons: false,
     });
+    handleToggleKidsMode(false);
+    handleChangeKidsScreenTimeMinutes(30);
     try {
       localStorage.removeItem('newsrule_setup_completed_v1');
       localStorage.removeItem('newsrule_mediacommons_welcomed_v1');
@@ -700,6 +759,7 @@ export default function App() {
     }
     clearSavedCustomTheme();
     setCustomTheme(DEFAULT_CUSTOM_THEME);
+    setShowFirstBootAnimation(true);
     setShowFirstTimeSetup(true);
     speechAnchor.stop();
     soundFx.stopStartupAmbience();
@@ -1080,8 +1140,10 @@ export default function App() {
       isAmbientMode ||
       showFirstTimeSetup ||
       showStartup ||
+      kidsModeEnabled ||
       showStreamScout ||
       showMediaCommons ||
+      showBrowser ||
       showSettingsModal ||
       showVoiceModal ||
       Boolean(pendingLockedTarget)
@@ -1111,8 +1173,10 @@ export default function App() {
     isAmbientMode,
     showFirstTimeSetup,
     showStartup,
+    kidsModeEnabled,
     showStreamScout,
     showMediaCommons,
+    showBrowser,
     showSettingsModal,
     showVoiceModal,
     pendingLockedTarget,
@@ -1293,6 +1357,10 @@ export default function App() {
     }
   };
 
+  const handleCompleteFirstBoot = useCallback(() => {
+    setShowFirstBootAnimation(false);
+  }, []);
+
   const handleCompleteStartup = useCallback(() => {
     setShowStartup(false);
   }, []);
@@ -1421,7 +1489,9 @@ export default function App() {
   const handleSelectCurrent = useCallback(() => {
     if (
       showFirstTimeSetup ||
+      kidsModeEnabled ||
       showSettingsModal ||
+      showBrowser ||
       showVoiceModal ||
       showTermsModal ||
       showDiagnosticsModal ||
@@ -1455,7 +1525,9 @@ export default function App() {
     }
   }, [
     showFirstTimeSetup,
+    kidsModeEnabled,
     showSettingsModal,
+    showBrowser,
     showVoiceModal,
     showTermsModal,
     showDiagnosticsModal,
@@ -1471,7 +1543,7 @@ export default function App() {
   ]);
 
   const handleBack = useCallback(() => {
-    if (showFirstTimeSetup) return;
+    if (showFirstTimeSetup || kidsModeEnabled) return;
     if (showFamilyPopover) {
       setShowFamilyPopover(false);
       return;
@@ -1482,6 +1554,10 @@ export default function App() {
     }
     if (activeArticle) {
       setActiveArticle(null);
+      return;
+    }
+    if (showBrowser) {
+      setShowBrowser(false);
       return;
     }
     if (showVoiceModal) {
@@ -1526,9 +1602,11 @@ export default function App() {
     }
   }, [
     showFirstTimeSetup,
+    kidsModeEnabled,
     showFamilyPopover,
     pendingLockedTarget,
     activeArticle,
+    showBrowser,
     showVoiceModal,
     showSettingsModal,
     showLanguageModal,
@@ -1547,10 +1625,12 @@ export default function App() {
       if (
         showFirstTimeSetup ||
         showStartup ||
+        kidsModeEnabled ||
         isScreensaverActive ||
         isAmbientMode ||
         showStreamScout ||
         showMediaCommons ||
+        showBrowser ||
         showSettingsModal ||
         showVoiceModal ||
         showTeletext ||
@@ -1714,6 +1794,18 @@ export default function App() {
           soundFx.playSelect();
           setShowVoiceModal((prev) => !prev);
           break;
+        case 'j':
+        case 'J':
+          e.preventDefault();
+          soundFx.playSelect();
+          handleToggleKidsMode(true);
+          break;
+        case 'i':
+        case 'I':
+          e.preventDefault();
+          soundFx.playSelect();
+          setShowBrowser(true);
+          break;
         default:
           break;
       }
@@ -1724,10 +1816,12 @@ export default function App() {
   }, [
     showFirstTimeSetup,
     showStartup,
+    kidsModeEnabled,
     isScreensaverActive,
     isAmbientMode,
     showStreamScout,
     showMediaCommons,
+    showBrowser,
     showSettingsModal,
     showVoiceModal,
     showTeletext,
@@ -1745,6 +1839,7 @@ export default function App() {
     handleToggleProfile,
     handleToggleTheme,
     handleToggleSpeech,
+    handleToggleKidsMode,
     openStreamScoutWithGate,
     openMediaCommonsWithGate,
   ]);
@@ -1900,15 +1995,25 @@ export default function App() {
       {/* Custom Configurable TV Pointer Cursor */}
       <TvCursor settings={cursorSettings} theme={effectiveTheme} />
 
+      {/* First-Boot Power-On Animation (plays once right before first-time setup) */}
+      <FirstBootScreen
+        isOpen={showFirstTimeSetup && showFirstBootAnimation}
+        onComplete={handleCompleteFirstBoot}
+        activeProfile={activeProfile}
+        hardwareSpecs={hardwareSpecs}
+        soundFxEnabled={soundFxEnabled}
+      />
+
       {/* First-Time Boot Setup Screen (only runs once until completed or factory reset) */}
       <FirstTimeSetupScreen
-        isOpen={showFirstTimeSetup}
+        isOpen={showFirstTimeSetup && !showFirstBootAnimation}
         onComplete={() => {
           try {
             localStorage.setItem('newsrule_setup_completed_v1', 'true');
           } catch {
             // Storage ignore
           }
+          setShowFirstBootAnimation(false);
           setShowFirstTimeSetup(false);
         }}
         language={currentLanguage}
@@ -1972,6 +2077,27 @@ export default function App() {
         tempUnit={tempUnit}
         regionEdition={regionEdition}
         weatherLocation={weatherLocation}
+      />
+
+      {/* Safe Full-Screen Kids Mode Experience */}
+      <KidsModeView
+        isOpen={kidsModeEnabled && !showFirstTimeSetup && !showStartup}
+        onExit={() => handleToggleKidsMode(false)}
+        parentalControls={parentalControls}
+        screenTimeMinutes={kidsScreenTimeMinutes}
+        language={currentLanguage}
+        tempUnit={tempUnit}
+        timeFormat={timeFormat}
+        timeZone={timeZone}
+        weatherLocation={weatherLocation}
+        onChangeWeatherLocation={handleChangeWeatherLocation}
+      />
+
+      {/* Built-In Multi-Tab Internet Browser (blocked while in Kids Mode) */}
+      <InternetBrowserModal
+        isOpen={showBrowser && !kidsModeEnabled && !showFirstTimeSetup && !showStartup}
+        onClose={() => setShowBrowser(false)}
+        language={currentLanguage}
       />
 
       {/* Serene Full-Bleed TV Ambient Mode */}
@@ -2061,7 +2187,7 @@ export default function App() {
         </button>
 
         {/* Zone 2: Single-Line Nav Links */}
-        <nav className="hidden md:flex items-center gap-3 lg:gap-4 text-xs font-mono font-medium text-zinc-600 dark:text-zinc-400">
+        <nav className="hidden md:flex items-center gap-3 lg:gap-4 text-xs font-mono font-medium text-zinc-600 dark:text-zinc-400 overflow-x-auto min-w-0">
           <button
             onClick={() => {
               soundFx.playSelect();
@@ -2166,6 +2292,32 @@ export default function App() {
           >
             <MoonStar className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
             <span>{t.headerSaver} [B]</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playSelect();
+              setShowBrowser(true);
+            }}
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-zinc-950 dark:hover:text-white flex items-center gap-1"
+            title="Open Internet Browser [I]"
+          >
+            <Compass className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
+            <span>Browser [I]</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playSelect();
+              handleToggleKidsMode(true);
+            }}
+            className="whitespace-nowrap shrink-0 transition-colors hover:text-sky-700 dark:hover:text-sky-300 flex items-center gap-1 text-sky-700 dark:text-sky-400 font-bold"
+            title="Enter Kids Mode [J]"
+          >
+            <Smile className="w-3.5 h-3.5" />
+            <span>Kids [J]</span>
           </button>
         </nav>
 
@@ -2584,6 +2736,10 @@ export default function App() {
         onChangeCursorSettings={handleChangeCursorSettings}
         parentalControls={parentalControls}
         onChangeParentalControls={handleChangeParentalControls}
+        kidsModeEnabled={kidsModeEnabled}
+        onToggleKidsMode={handleToggleKidsMode}
+        kidsScreenTimeMinutes={kidsScreenTimeMinutes}
+        onChangeKidsScreenTimeMinutes={handleChangeKidsScreenTimeMinutes}
         screensaverTimeoutSec={screensaverTimeoutSec}
         onChangeScreensaverTimeout={handleChangeScreensaverTimeout}
         onLaunchScreensaver={() => setIsScreensaverActive(true)}

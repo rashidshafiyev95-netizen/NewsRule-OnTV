@@ -3,24 +3,29 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import {
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   Box,
   Check,
   Clock,
   CloudSun,
   Globe,
+  History,
   MapPin,
   Monitor,
   MousePointer2,
   Music,
+  Plus,
   Search,
   Smartphone,
   Sparkles,
   SunMoon,
   Thermometer,
+  Trash2,
   Tv,
   Users,
   Volume2,
   VolumeX,
+  ZoomIn,
 } from 'lucide-react';
 import {
   CursorSettings,
@@ -55,6 +60,16 @@ import { soundFx } from '../services/soundFx';
 import { AccountPanel } from './AccountPanel';
 import type { SignInProviderId } from '../lib/firebase';
 import type { SavedFamilyEntry } from '../services/familyAccounts';
+import {
+  BUILT_IN_ENGINES,
+  BrowserSettings,
+  DEFAULT_SETTINGS,
+  SearchEngineOption,
+  getActiveSearchEngine,
+  loadSettings as loadBrowserSettings,
+  sanitizeHttpUrl,
+  saveSettings as saveBrowserSettings,
+} from '../services/browserSettings';
 
 interface FirstTimeSetupScreenProps {
   isOpen: boolean;
@@ -102,9 +117,11 @@ interface FirstTimeSetupScreenProps {
   onDeleteAccountData: () => Promise<void>;
 }
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 const ACCOUNTS_STEP = 3;
-const READY_STEP = 4;
+const BROWSER_STEP = 4;
+const READY_STEP = 5;
+const ZOOM_OPTIONS = [80, 90, 100, 110, 125, 150];
 
 const QUICK_LANGUAGES: Array<{ code: AppLanguage; native: string; english: string }> = [
   { code: 'en', native: 'English', english: 'English' },
@@ -174,6 +191,13 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
   const [completionPhase, setCompletionPhase] = useState<'idle' | 'playing' | 'fading'>('idle');
   const finishTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
+  const [browserSettings, setBrowserSettings] = useState<BrowserSettings>(() =>
+    loadBrowserSettings()
+  );
+  const [customEngineName, setCustomEngineName] = useState<string>('');
+  const [customEngineUrl, setCustomEngineUrl] = useState<string>('');
+  const [customEngineError, setCustomEngineError] = useState<string | null>(null);
+
   const langMeta = getLanguageMeta(language);
   const hostReport = useMemo(
     () => detectHostEnvironment(hardwareSpecs, hostOverride),
@@ -191,9 +215,65 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
     return 'Guest (Full Features)';
   }, [authUser, activeLocalProfileId, familyEntries]);
 
+  const allSearchEngines = useMemo(
+    () => [...BUILT_IN_ENGINES, ...browserSettings.customEngines],
+    [browserSettings.customEngines]
+  );
+
+  const activeSearchEngine = useMemo(
+    () => getActiveSearchEngine(browserSettings),
+    [browserSettings]
+  );
+
+  const updateBrowserConfig = useCallback((patch: Partial<BrowserSettings>) => {
+    setBrowserSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveBrowserSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleAddCustomEngine = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const name = customEngineName.trim();
+      const urlTemplate = customEngineUrl.trim();
+      if (!name) {
+        setCustomEngineError('Enter a name for the search engine.');
+        return;
+      }
+      if (!urlTemplate.includes('%s')) {
+        setCustomEngineError('URL must include %s where the search query goes.');
+        return;
+      }
+      if (!sanitizeHttpUrl(urlTemplate.replace('%s', 'test'))) {
+        setCustomEngineError('Use a valid http:// or https:// URL.');
+        return;
+      }
+      const newEngine: SearchEngineOption = {
+        id: `custom-${Date.now()}`,
+        name: name.slice(0, 32),
+        shortLabel: name.slice(0, 2).toUpperCase(),
+        urlTemplate,
+        isCustom: true,
+      };
+      soundFx.playSelect();
+      updateBrowserConfig({
+        customEngines: [...browserSettings.customEngines, newEngine],
+        defaultEngineId: newEngine.id,
+      });
+      setCustomEngineName('');
+      setCustomEngineUrl('');
+      setCustomEngineError(null);
+    },
+    [browserSettings.customEngines, customEngineName, customEngineUrl, updateBrowserConfig]
+  );
+
   useEffect(() => {
     if (isOpen) {
       setStep(0);
+      setBrowserSettings(loadBrowserSettings());
+      setCustomEngineError(null);
     }
   }, [isOpen]);
 
@@ -382,7 +462,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
     return <Monitor className="w-4 h-4 text-zinc-700 dark:text-zinc-300 shrink-0" />;
   };
 
-  const stepLabels = ['Language', 'Display', 'Weather & Time', 'Account', 'Ready'];
+  const stepLabels = ['Language', 'Display', 'Weather & Time', 'Account', 'Browser', 'Ready'];
   const quickCities = PRESET_WEATHER_LOCATIONS.slice(0, 8);
 
   const handleHostOverride = (next: HostOverrideMode) => {
@@ -431,7 +511,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
           </div>
 
           {/* Chosen Setup Recap */}
-          <div className="w-full grid grid-cols-2 sm:grid-cols-5 gap-3 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-950/70 text-xs font-mono animate-startup-slate">
+          <div className="w-full grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 px-4 py-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-950/70 text-xs font-mono animate-startup-slate">
             <div>
               <div className="text-[10px] text-zinc-500 dark:text-zinc-500 uppercase">Language</div>
               <div className="font-bold truncate mt-0.5">{langMeta.nativeLabel}</div>
@@ -459,6 +539,10 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
             <div>
               <div className="text-[10px] text-zinc-500 dark:text-zinc-500 uppercase">Account</div>
               <div className="font-bold truncate mt-0.5">{accountSummaryLabel}</div>
+            </div>
+            <div>
+              <div className="text-[10px] text-zinc-500 dark:text-zinc-500 uppercase">Browser</div>
+              <div className="font-bold truncate mt-0.5">{activeSearchEngine.name}</div>
             </div>
           </div>
 
@@ -546,7 +630,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
 
         {/* Step Progress Indicator */}
         <div className="px-6 py-3 border-b border-zinc-200 dark:border-zinc-800/80 bg-zinc-50 dark:bg-zinc-950/60 flex items-center justify-between gap-2 shrink-0">
-          <div className="grid grid-cols-5 gap-2 w-full">
+          <div className="grid grid-cols-6 gap-2 w-full">
             {stepLabels.map((label, idx) => {
               const active = idx === step;
               const completed = idx < step;
@@ -1006,7 +1090,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
                   type="button"
                   onClick={() => {
                     soundFx.playSelect();
-                    setStep(READY_STEP);
+                    setStep(BROWSER_STEP);
                   }}
                   className="px-3.5 py-2 rounded-xl border-2 border-zinc-300 dark:border-zinc-700 hover:border-zinc-950 dark:hover:border-amber-400 text-xs font-mono font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5 shrink-0 transition-colors"
                 >
@@ -1039,7 +1123,294 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
             </div>
           )}
 
-          {/* STEP 5: Cursor, Sound & Summary */}
+          {/* STEP 5: Internet Browser Configuration */}
+          {step === BROWSER_STEP && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold font-display flex items-center gap-2">
+                    <Globe className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                    <span>Internet Browser Configuration</span>
+                  </h2>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                    Pick your default search engine, startup behavior, reading mode, and zoom level for the built-in browser.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playBack();
+                    updateBrowserConfig(DEFAULT_SETTINGS);
+                    setStep(READY_STEP);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border-2 border-zinc-300 dark:border-zinc-700 hover:border-zinc-950 dark:hover:border-amber-400 text-xs font-mono font-bold text-zinc-800 dark:text-zinc-200 flex items-center gap-1.5 shrink-0 transition-colors"
+                >
+                  <span>Use Defaults</span>
+                  <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+                </button>
+              </div>
+
+              {/* Default Search Engine Picker */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-mono">
+                  <span className="font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                    <Search className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>Default Search Engine</span>
+                  </span>
+                  <span className="text-amber-800 dark:text-amber-400 font-bold">
+                    {activeSearchEngine.name}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {allSearchEngines.map((engine) => {
+                    const active = browserSettings.defaultEngineId === engine.id;
+                    return (
+                      <div
+                        key={engine.id}
+                        className={`rounded-xl border-2 p-2.5 flex items-center justify-between gap-2 transition-colors ${
+                          active
+                            ? 'border-zinc-950 bg-zinc-100 dark:border-amber-400 dark:bg-amber-400/15'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50 hover:border-zinc-500'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.playSelect();
+                            updateBrowserConfig({ defaultEngineId: engine.id });
+                          }}
+                          className="flex items-center gap-2 min-w-0 flex-1 text-start"
+                        >
+                          <span className="w-7 h-7 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
+                            {engine.shortLabel}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate">{engine.name}</div>
+                            <div className="text-[10px] font-mono text-zinc-500 dark:text-zinc-400 truncate">
+                              {engine.isBuiltIn
+                                ? 'In-app results'
+                                : engine.isCustom
+                                ? 'Custom engine'
+                                : 'Web search'}
+                            </div>
+                          </div>
+                        </button>
+                        {engine.isCustom ? (
+                          <button
+                            type="button"
+                            aria-label={`Remove ${engine.name}`}
+                            onClick={() => {
+                              soundFx.playBack();
+                              const remaining = browserSettings.customEngines.filter(
+                                (c) => c.id !== engine.id
+                              );
+                              updateBrowserConfig({
+                                customEngines: remaining,
+                                defaultEngineId:
+                                  browserSettings.defaultEngineId === engine.id
+                                    ? 'builtin'
+                                    : browserSettings.defaultEngineId,
+                              });
+                            }}
+                            className="p-1 text-zinc-400 hover:text-red-500 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        ) : active ? (
+                          <Check className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Add Custom Search Engine */}
+                <form
+                  onSubmit={handleAddCustomEngine}
+                  className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 space-y-2"
+                >
+                  <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    Add Custom Search Engine (Optional)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <input
+                      type="text"
+                      value={customEngineName}
+                      onChange={(e) => {
+                        setCustomEngineName(e.target.value);
+                        if (customEngineError) setCustomEngineError(null);
+                      }}
+                      placeholder="Name (e.g. Startpage)"
+                      className="sm:col-span-4 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:border-amber-600 dark:focus:border-amber-400"
+                    />
+                    <input
+                      type="text"
+                      value={customEngineUrl}
+                      onChange={(e) => {
+                        setCustomEngineUrl(e.target.value);
+                        if (customEngineError) setCustomEngineError(null);
+                      }}
+                      placeholder="https://example.com/search?q=%s"
+                      className="sm:col-span-6 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:border-amber-600 dark:focus:border-amber-400"
+                    />
+                    <button
+                      type="submit"
+                      className="sm:col-span-2 px-3 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold flex items-center justify-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                  {customEngineError && (
+                    <div className="text-[11px] font-mono text-red-600 dark:text-red-400">
+                      {customEngineError}
+                    </div>
+                  )}
+                </form>
+              </div>
+
+              {/* Startup & Default Page Mode */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                <div className="space-y-2">
+                  <div className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    On Startup
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                    {(
+                      [
+                        { id: 'newtab' as const, label: 'New Tab Page' },
+                        { id: 'restore' as const, label: 'Restore Tabs' },
+                      ]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          soundFx.playFocus();
+                          updateBrowserConfig({ startupMode: opt.id });
+                        }}
+                        className={`py-2 px-3 rounded-lg border font-bold transition-colors ${
+                          browserSettings.startupMode === opt.id
+                            ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                            : 'border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                    Default Page Mode
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                    {(
+                      [
+                        { id: 'reader' as const, label: 'Reader View' },
+                        { id: 'live' as const, label: 'Live Web' },
+                      ]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          soundFx.playFocus();
+                          updateBrowserConfig({ defaultPageMode: opt.id });
+                        }}
+                        className={`py-2 px-3 rounded-lg border font-bold transition-colors ${
+                          browserSettings.defaultPageMode === opt.id
+                            ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                            : 'border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Bookmarks Bar, History & Default Zoom */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playToggleMode();
+                    updateBrowserConfig({ showBookmarksBar: !browserSettings.showBookmarksBar });
+                  }}
+                  className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 flex items-center justify-between gap-2 text-start"
+                >
+                  <span className="text-xs font-bold flex items-center gap-1.5">
+                    <BookMarked className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>Bookmarks Bar</span>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      browserSettings.showBookmarksBar
+                        ? 'bg-zinc-950 text-white dark:bg-amber-400 dark:text-zinc-950'
+                        : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+                    }`}
+                  >
+                    {browserSettings.showBookmarksBar ? 'Show' : 'Hide'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playToggleMode();
+                    updateBrowserConfig({ saveHistory: !browserSettings.saveHistory });
+                  }}
+                  className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 flex items-center justify-between gap-2 text-start"
+                >
+                  <span className="text-xs font-bold flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>Save History</span>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      browserSettings.saveHistory
+                        ? 'bg-zinc-950 text-white dark:bg-amber-400 dark:text-zinc-950'
+                        : 'bg-zinc-200 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400'
+                    }`}
+                  >
+                    {browserSettings.saveHistory ? 'On' : 'Off'}
+                  </span>
+                </button>
+
+                <div className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="setup-browser-zoom"
+                    className="text-xs font-bold flex items-center gap-1.5 shrink-0"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>Zoom</span>
+                  </label>
+                  <select
+                    id="setup-browser-zoom"
+                    value={browserSettings.defaultZoom}
+                    onChange={(e) => {
+                      soundFx.playFocus();
+                      updateBrowserConfig({ defaultZoom: Number(e.target.value) });
+                    }}
+                    className="px-2 py-1 rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono font-bold focus:outline-none focus:border-amber-600 dark:focus:border-amber-400"
+                  >
+                    {ZOOM_OPTIONS.map((z) => (
+                      <option key={z} value={z}>
+                        {z}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STEP 6: Cursor, Sound & Summary */}
           {step === READY_STEP && (
             <div className="space-y-6">
               <div>
@@ -1138,7 +1509,7 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
                 <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-2.5 font-bold">
                   Your Setup Summary
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs font-mono">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs font-mono">
                   <div>
                     <div className="text-zinc-500 dark:text-zinc-400">Language</div>
                     <div className="font-bold mt-0.5 truncate">{langMeta.nativeLabel}</div>
@@ -1169,6 +1540,12 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
                     <div className="text-zinc-500 dark:text-zinc-400">Account</div>
                     <div className="font-bold mt-0.5 truncate">{accountSummaryLabel}</div>
                   </div>
+                  <div>
+                    <div className="text-zinc-500 dark:text-zinc-400">Browser</div>
+                    <div className="font-bold mt-0.5 truncate">
+                      {activeSearchEngine.name} · {browserSettings.defaultZoom}%
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1196,12 +1573,12 @@ export const FirstTimeSetupScreen: React.FC<FirstTimeSetupScreenProps> = ({
 
           {step < TOTAL_STEPS - 1 ? (
             <div className="flex items-center gap-2 shrink-0">
-              {step === ACCOUNTS_STEP && (
+              {(step === ACCOUNTS_STEP || step === BROWSER_STEP) && (
                 <button
                   type="button"
                   onClick={() => {
                     soundFx.playBack();
-                    setStep(READY_STEP);
+                    setStep(step === ACCOUNTS_STEP ? BROWSER_STEP : READY_STEP);
                   }}
                   className="px-4 py-2.5 rounded-xl border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-bold text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors"
                 >

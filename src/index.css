@@ -208,6 +208,145 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   animation: setupProgressFill 2.2s cubic-bezier(0.25, 0.8, 0.25, 1) forwards;
 }
 
+@keyframes firstBootBeam {
+  0% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  58% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes firstBootAura {
+  0% {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  45% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0.45;
+  }
+}
+
+@keyframes firstBootRing {
+  0% {
+    transform: scale(0.68);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+@keyframes firstBootLogoIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(12px);
+    filter: brightness(1.65);
+  }
+  55% {
+    opacity: 1;
+    filter: brightness(1.15);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes firstBootWordmarkMask {
+  0% {
+    opacity: 0;
+    transform: translateY(108%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0%);
+  }
+}
+
+@keyframes firstBootSheen {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateX(240%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes firstBootProgressBar {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-first-boot-beam {
+  transform-origin: center;
+  animation: firstBootBeam 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-first-boot-aura {
+  animation: firstBootAura 2.4s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+}
+
+.animate-first-boot-ring {
+  animation: firstBootRing 1.95s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+}
+
+.animate-first-boot-ring-delay {
+  animation: firstBootRing 2.15s cubic-bezier(0.16, 1, 0.3, 1) 0.72s both;
+}
+
+.animate-first-boot-logo {
+  animation: firstBootLogoIn 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+}
+
+.animate-first-boot-sheen {
+  animation: firstBootSheen 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.95s both;
+}
+
+.animate-first-boot-wordmark {
+  animation: firstBootWordmarkMask 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.78s both;
+}
+
+.animate-first-boot-subtitle {
+  animation: firstBootWordmarkMask 0.7s cubic-bezier(0.16, 1, 0.3, 1) 1.05s both;
+}
+
+.animate-first-boot-meta {
+  animation: startupEmblemReveal 0.65s cubic-bezier(0.16, 1, 0.3, 1) 1.28s both;
+}
+
+.animate-first-boot-progress {
+  transform-origin: left;
+  animation: firstBootProgressBar 2.15s cubic-bezier(0.25, 0.8, 0.25, 1) 0.85s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-startup-line,
   .animate-startup-reveal,
@@ -217,6 +356,16 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   .animate-setup-ring,
   .animate-setup-ring-delay,
   .animate-setup-progress,
+  .animate-first-boot-beam,
+  .animate-first-boot-aura,
+  .animate-first-boot-ring,
+  .animate-first-boot-ring-delay,
+  .animate-first-boot-logo,
+  .animate-first-boot-sheen,
+  .animate-first-boot-wordmark,
+  .animate-first-boot-subtitle,
+  .animate-first-boot-meta,
+  .animate-first-boot-progress,
   .animate-marquee {
     animation: none !important;
     transform: none !important;
@@ -235,6 +384,16 @@ html.reduce-motion-ui .animate-ambient-drift,
 html.reduce-motion-ui .animate-setup-ring,
 html.reduce-motion-ui .animate-setup-ring-delay,
 html.reduce-motion-ui .animate-setup-progress,
+html.reduce-motion-ui .animate-first-boot-beam,
+html.reduce-motion-ui .animate-first-boot-aura,
+html.reduce-motion-ui .animate-first-boot-ring,
+html.reduce-motion-ui .animate-first-boot-ring-delay,
+html.reduce-motion-ui .animate-first-boot-logo,
+html.reduce-motion-ui .animate-first-boot-sheen,
+html.reduce-motion-ui .animate-first-boot-wordmark,
+html.reduce-motion-ui .animate-first-boot-subtitle,
+html.reduce-motion-ui .animate-first-boot-meta,
+html.reduce-motion-ui .animate-first-boot-progress,
 html.reduce-motion-ui .animate-marquee {
   animation: none !important;
   transform: none !important;

@@ -20,6 +20,10 @@ import {
   validateSafePublicUrl,
 } from './serverMediaCommons';
 import {
+  fetchBrowserReaderPage,
+  searchWeb,
+} from './serverBrowser';
+import {
   APP_RELEASES,
   CURRENT_APP_VERSION,
   CURRENT_BUILD_CHANNEL,
@@ -403,6 +407,57 @@ app.get('/api/streamscout/relay', async (req, res) => {
     const msg = error instanceof Error ? error.message : 'Relay failed';
     const status = msg.includes('blocked') || msg.includes('Invalid') ? 400 : 502;
     return res.status(status).send(msg);
+  }
+});
+
+/**
+ * Built-In Internet Browser Safe Reader Mode:
+ * Fetches a validated public HTTP/HTTPS page (re-checking redirects) and returns
+ * sanitized plain-text structured content so no raw external scripts execute.
+ */
+app.get('/api/browser/reader', async (req, res) => {
+  const target = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+  if (!target || target.length > 2048) {
+    return res.status(400).json({ success: false, error: 'Please enter a valid web address.' });
+  }
+
+  try {
+    const page = await fetchBrowserReaderPage(target);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, page });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Could not load this page';
+    const isValidationError =
+      msg.includes('blocked') || msg.includes('Invalid') || msg.includes('permitted');
+    return res.status(isValidationError ? 400 : 502).json({
+      success: false,
+      error: msg,
+    });
+  }
+});
+
+/**
+ * Built-In Internet Browser Web Search:
+ * Returns live Wikipedia & DuckDuckGo results as structured JSON.
+ */
+app.get('/api/browser/search', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 180) : '';
+  if (!q) {
+    return res.json({ success: true, query: '', results: [] });
+  }
+
+  try {
+    const results = await searchWeb(q);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ success: true, query: q, results });
+  } catch (error: unknown) {
+    console.error('Browser search error:', error);
+    return res.status(502).json({
+      success: false,
+      query: q,
+      results: [],
+      error: 'Search is temporarily unavailable.',
+    });
   }
 });
 

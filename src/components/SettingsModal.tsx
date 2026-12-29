@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Smile,
   Sparkles,
   Star,
   SunMoon,
@@ -123,6 +124,10 @@ interface SettingsModalProps {
   onChangeCursorSettings: (next: CursorSettings) => void;
   parentalControls: ParentalControlSettings;
   onChangeParentalControls: (next: ParentalControlSettings) => void;
+  kidsModeEnabled: boolean;
+  onToggleKidsMode: (val: boolean) => void;
+  kidsScreenTimeMinutes: number;
+  onChangeKidsScreenTimeMinutes: (mins: number) => void;
   screensaverTimeoutSec: number;
   onChangeScreensaverTimeout: (sec: number) => void;
   onLaunchScreensaver: () => void;
@@ -265,6 +270,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeCursorSettings,
   parentalControls,
   onChangeParentalControls,
+  kidsModeEnabled,
+  onToggleKidsMode,
+  kidsScreenTimeMinutes,
+  onChangeKidsScreenTimeMinutes,
   screensaverTimeoutSec,
   onChangeScreensaverTimeout,
   onLaunchScreensaver,
@@ -1387,6 +1396,59 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </form>
                 ) : (
                   <div className="space-y-5">
+                    {/* Dedicated Kids Mode Launch & Timer */}
+                    <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-800/70 bg-sky-50/70 dark:bg-sky-950/30 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-amber-400 text-zinc-950 flex items-center justify-center shrink-0">
+                            <Smile className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="text-sm font-bold font-display">Kids Mode</div>
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                              Safe stories, weather &amp; read-aloud locked with your PIN or grown-up check
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.playSelect();
+                            onToggleKidsMode(!kidsModeEnabled);
+                            if (!kidsModeEnabled) onClose();
+                          }}
+                          className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-zinc-950 text-xs font-mono font-bold whitespace-nowrap transition-colors"
+                        >
+                          {kidsModeEnabled ? 'Exit Kids Mode' : 'Enter Kids Mode'}
+                        </button>
+                      </div>
+
+                      <div className="pt-3 border-t border-sky-200/80 dark:border-sky-900/50 flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs font-mono font-semibold text-zinc-700 dark:text-zinc-300">
+                          Screen-Time Break Timer
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[0, 15, 30, 45, 60].map((mins) => (
+                            <button
+                              key={mins}
+                              type="button"
+                              onClick={() => {
+                                soundFx.playFocus();
+                                onChangeKidsScreenTimeMinutes(mins);
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors border ${
+                                kidsScreenTimeMinutes === mins
+                                  ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                                  : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700 hover:border-zinc-500'
+                              }`}
+                            >
+                              {mins === 0 ? 'Off' : `${mins}m`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Master Enable Switch */}
                     <div className="flex items-center justify-between gap-4">
                       <div>
