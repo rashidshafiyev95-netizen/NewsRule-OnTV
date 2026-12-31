@@ -58,6 +58,7 @@ import {
   getSavedWeatherLocation,
   saveWeatherLocation,
 } from './services/weatherLocations';
+import { resetMediaSettings } from './services/mediaSettings';
 import { AIStudioClient } from './services/aiStudioClient';
 import { getMockArticlesForLanguage } from './data/mockNews';
 import {
@@ -771,6 +772,7 @@ export default function App() {
     handleToggleKidsMode(false);
     handleChangeKidsScreenTimeMinutes(30);
     handleChangeSeasonMode('auto');
+    resetMediaSettings();
     try {
       localStorage.removeItem('newsrule_setup_completed_v1');
       localStorage.removeItem('newsrule_mediacommons_welcomed_v1');
@@ -1660,7 +1662,11 @@ export default function App() {
       ) {
         return;
       }
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         if (e.key === 'Escape' && pendingLockedTarget) {
           e.preventDefault();
           soundFx.playBack();
@@ -2785,8 +2791,13 @@ export default function App() {
         customTheme={customTheme}
         onChangeCustomTheme={handleChangeCustomTheme}
         onResetCustomTheme={handleResetCustomTheme}
-        onOpenMediaCommons={() => setShowMediaCommons(true)}
+        onOpenMediaCommons={openMediaCommonsWithGate}
+        onOpenStreamScout={openStreamScoutWithGate}
         onOpenBrowser={() => setShowBrowser(true)}
+        onReplaySetup={() => {
+          setShowFirstBootAnimation(true);
+          setShowFirstTimeSetup(true);
+        }}
         seasonMode={seasonMode}
         activeSeason={activeSeason}
         onChangeSeasonMode={handleChangeSeasonMode}

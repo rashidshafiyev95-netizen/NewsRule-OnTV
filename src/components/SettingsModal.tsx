@@ -8,15 +8,18 @@ import {
   Cpu,
   ExternalLink,
   EyeOff,
+  Film,
   Globe,
   HardDrive,
   History,
+  Library,
   LifeBuoy,
   Lock,
   MapPin,
   Monitor,
   MoonStar,
   MousePointer2,
+  Pin,
   Plus,
   Radio,
   RotateCcw,
@@ -94,12 +97,25 @@ import {
   SeasonId,
   SeasonMode,
 } from '../services/seasonalDecor';
+import {
+  DEFAULT_MEDIA_SETTINGS,
+  MEDIACOMMONS_WELCOME_KEY,
+  MEDIA_COMMONS_FILTERS,
+  MEDIA_COMMONS_TOPICS,
+  MediaSuiteSettings,
+  STREAMSCOUT_WELCOME_KEY,
+  STREAM_SCOUT_CATEGORIES,
+  loadMediaSettings,
+  resetMediaSettings,
+  saveMediaSettings,
+} from '../services/mediaSettings';
 
 export type SettingsTab =
   | 'general'
   | 'account'
   | 'display'
   | 'browser'
+  | 'media'
   | 'language'
   | 'parental'
   | 'audio'
@@ -192,7 +208,9 @@ interface SettingsModalProps {
   onChangeCustomTheme: (next: CustomThemeSettings) => { ok: boolean; error?: string };
   onResetCustomTheme: () => void;
   onOpenMediaCommons?: () => void;
+  onOpenStreamScout?: () => void;
   onOpenBrowser?: () => void;
+  onReplaySetup?: () => void;
   seasonMode: SeasonMode;
   activeSeason: SeasonId | null;
   onChangeSeasonMode: (mode: SeasonMode) => void;
@@ -343,7 +361,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeCustomTheme,
   onResetCustomTheme,
   onOpenMediaCommons,
+  onOpenStreamScout,
   onOpenBrowser,
+  onReplaySetup,
   seasonMode,
   activeSeason,
   onChangeSeasonMode,
@@ -360,18 +380,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [customEngineError, setCustomEngineError] = useState<string | null>(null);
   const [browserNotice, setBrowserNotice] = useState<string | null>(null);
 
+  // Shared StreamScout TV & Media Commons configuration state
+  const [mediaConfig, setMediaConfig] = useState<MediaSuiteSettings>(() => loadMediaSettings());
+  const [customTopicInput, setCustomTopicInput] = useState<string>(() => loadMediaSettings().mediaCommonsDefaultTopic);
+  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
+
+  const updateMediaConfig = (patch: Partial<MediaSuiteSettings>) => {
+    setMediaConfig((prev) => {
+      const next = { ...prev, ...patch };
+      saveMediaSettings(next);
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab || 'general');
       setBrowserConfig(loadBrowserSettings());
+      const loadedMedia = loadMediaSettings();
+      setMediaConfig(loadedMedia);
+      setCustomTopicInput(loadedMedia.mediaCommonsDefaultTopic);
       setCustomEngineError(null);
       setBrowserNotice(null);
+      setMediaNotice(null);
     }
   }, [isOpen, initialTab]);
 
   useEffect(() => {
     if (isOpen && activeTab === 'browser') {
       setBrowserConfig(loadBrowserSettings());
+    }
+    if (isOpen && activeTab === 'media') {
+      const loadedMedia = loadMediaSettings();
+      setMediaConfig(loadedMedia);
+      setCustomTopicInput(loadedMedia.mediaCommonsDefaultTopic);
     }
   }, [isOpen, activeTab]);
 
@@ -535,11 +577,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'account', label: 'Account', icon: <User className="w-4 h-4" /> },
     { id: 'display', label: t.settingsDisplayTab, icon: <Monitor className="w-4 h-4" /> },
     { id: 'browser', label: 'Browser', icon: <Compass className="w-4 h-4" /> },
+    { id: 'media', label: 'Media & Streams', icon: <Film className="w-4 h-4" /> },
     { id: 'language', label: t.settingsLanguageRegionTab, icon: <Globe className="w-4 h-4" /> },
     { id: 'parental', label: t.settingsParentalTab, icon: <Lock className="w-4 h-4" /> },
     { id: 'audio', label: t.settingsAudioTab, icon: <Volume2 className="w-4 h-4" /> },
     { id: 'system', label: t.settingsSystemTab, icon: <Cpu className="w-4 h-4" /> },
-    { id: 'support', label: 'Support & Updates', icon: <LifeBuoy className="w-4 h-4" /> },
+    { id: 'support', label: 'Support & Help', icon: <LifeBuoy className="w-4 h-4" /> },
   ];
 
   return (
@@ -1495,6 +1538,379 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
+            {/* 2C. MEDIA COMMONS & STREAMSCOUT TV */}
+            {activeTab === 'media' && (
+              <div className="space-y-6">
+                <div>
+                  <h3 className="text-base font-bold font-display flex items-center gap-2">
+                    <Film className="w-5 h-5 text-amber-700 dark:text-amber-400" />
+                    <span>Media Commons &amp; StreamScout TV</span>
+                  </h3>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                    Configure default live stream playback, relay proxy behavior, Wikimedia library
+                    filters, and pinned Ambient Mode scenes.
+                  </p>
+                </div>
+
+                {mediaNotice && (
+                  <div className="px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-500/10 text-xs font-mono text-emerald-900 dark:text-emerald-200">
+                    {mediaNotice}
+                  </div>
+                )}
+
+                {/* StreamScout TV Card */}
+                <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 text-sm font-bold font-display">
+                        <Radio className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                        <span>StreamScout TV</span>
+                        {parentalControls.enabled && parentalControls.lockStreamScout && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundFx.playSelect();
+                              setActiveTab('parental');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-mono font-bold text-amber-800 dark:text-amber-300"
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>Locked</span>
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                        Default channel category, relay proxy, audio, and signal probing.
+                      </p>
+                    </div>
+                    {onOpenStreamScout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playSelect();
+                          onClose();
+                          onOpenStreamScout();
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold inline-flex items-center gap-1.5"
+                      >
+                        <span>Open StreamScout TV [V]</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Default Category */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-mono uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+                      Default Channel Category
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {STREAM_SCOUT_CATEGORIES.map((cat) => {
+                        const active = mediaConfig.streamScoutDefaultCategory === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => {
+                              soundFx.playSelect();
+                              updateMediaConfig({ streamScoutDefaultCategory: cat });
+                              setMediaNotice(`StreamScout default category set to ${cat}.`);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-bold transition-colors ${
+                              active
+                                ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                                : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                            }`}
+                          >
+                            {cat}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* StreamScout Toggles */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          key: 'streamScoutUseRelay' as const,
+                          label: 'Safe Relay Proxy',
+                          desc: 'Auto-route streams through proxy to avoid CORS blocks.',
+                        },
+                        {
+                          key: 'streamScoutStartMuted' as const,
+                          label: 'Start Muted',
+                          desc: 'Open live broadcasts muted until unmuted manually.',
+                        },
+                        {
+                          key: 'streamScoutAutoProbe' as const,
+                          label: 'Auto-Probe Signal',
+                          desc: 'Check stream status automatically when switching channels.',
+                        },
+                      ]
+                    ).map((opt) => {
+                      const enabled = mediaConfig[opt.key];
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => {
+                            soundFx.playFocus();
+                            updateMediaConfig({ [opt.key]: !enabled });
+                          }}
+                          className={`p-3 rounded-xl border text-start transition-colors space-y-1 ${
+                            enabled
+                              ? 'border-emerald-500/60 bg-emerald-500/10'
+                              : 'border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:border-zinc-500'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold">{opt.label}</span>
+                            <span
+                              className={`text-[10px] font-mono font-bold uppercase ${
+                                enabled
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-zinc-500 dark:text-zinc-400'
+                              }`}
+                            >
+                              {enabled ? 'ON' : 'OFF'}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-zinc-600 dark:text-zinc-400 leading-snug">
+                            {opt.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-1 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.playSelect();
+                        try {
+                          localStorage.removeItem(STREAMSCOUT_WELCOME_KEY);
+                        } catch {
+                          // Storage ignore
+                        }
+                        setMediaNotice('StreamScout TV welcome screen will show next time it opens.');
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Replay Welcome Screen</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Media Commons Card */}
+                <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 text-sm font-bold font-display">
+                        <Library className="w-4 h-4 text-cyan-700 dark:text-cyan-400" />
+                        <span>Media Commons</span>
+                        {parentalControls.enabled && parentalControls.lockMediaCommons && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundFx.playSelect();
+                              setActiveTab('parental');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-mono font-bold text-amber-800 dark:text-amber-300"
+                          >
+                            <Lock className="w-3 h-3" />
+                            <span>Locked</span>
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                        Default media filter, opening topic, and pinned Ambient Mode scenes.
+                      </p>
+                    </div>
+                    {onOpenMediaCommons && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playSelect();
+                          onClose();
+                          onOpenMediaCommons();
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold inline-flex items-center gap-1.5"
+                      >
+                        <span>Open Media Commons [M]</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Default Media Filter */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-mono uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+                      Default Media Filter
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {MEDIA_COMMONS_FILTERS.map((f) => {
+                        const active = mediaConfig.mediaCommonsDefaultType === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => {
+                              soundFx.playSelect();
+                              updateMediaConfig({ mediaCommonsDefaultType: f.id });
+                              setMediaNotice(`Media Commons default filter set to ${f.label}.`);
+                            }}
+                            className={`py-2 px-3 rounded-lg border text-xs font-mono font-bold transition-colors ${
+                              active
+                                ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                                : 'bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Default Topic Presets & Custom Topic */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
+                      <span className="uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+                        Default Opening Topic
+                      </span>
+                      <span className="text-amber-800 dark:text-amber-400 font-bold truncate max-w-[200px]">
+                        {mediaConfig.mediaCommonsDefaultTopic}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {MEDIA_COMMONS_TOPICS.map((topic) => {
+                        const active = mediaConfig.mediaCommonsDefaultTopic === topic;
+                        return (
+                          <button
+                            key={topic}
+                            type="button"
+                            onClick={() => {
+                              soundFx.playSelect();
+                              setCustomTopicInput(topic);
+                              updateMediaConfig({ mediaCommonsDefaultTopic: topic });
+                              setMediaNotice(`Default topic set to "${topic}".`);
+                            }}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors ${
+                              active
+                                ? 'border-zinc-950 bg-zinc-200 dark:border-amber-400 dark:bg-amber-400/15 text-zinc-950 dark:text-amber-200'
+                                : 'border-zinc-300 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300 hover:border-zinc-500'
+                            }`}
+                          >
+                            {topic}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={customTopicInput}
+                        onChange={(e) => setCustomTopicInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const trimmed = customTopicInput.trim();
+                            if (trimmed) {
+                              soundFx.playSelect();
+                              updateMediaConfig({ mediaCommonsDefaultTopic: trimmed.slice(0, 80) });
+                              setMediaNotice(`Saved custom opening topic "${trimmed.slice(0, 80)}".`);
+                            }
+                          }
+                        }}
+                        placeholder="Custom search topic (e.g. Northern lights)"
+                        className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono text-zinc-950 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const trimmed = customTopicInput.trim();
+                          if (!trimmed) return;
+                          soundFx.playSelect();
+                          updateMediaConfig({ mediaCommonsDefaultTopic: trimmed.slice(0, 80) });
+                          setMediaNotice(`Saved custom opening topic "${trimmed.slice(0, 80)}".`);
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold"
+                      >
+                        Save Topic
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Pinned Ambient Scenes Manager */}
+                  <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs font-mono">
+                      <Pin className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                      <span>
+                        <strong>{pinnedAmbientMedia.length}</strong>{' '}
+                        {pinnedAmbientMedia.length === 1 ? 'scene' : 'scenes'} pinned to Ambient Mode
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {pinnedAmbientMedia.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.playBack();
+                            onClearPinnedAmbient();
+                            setMediaNotice('Cleared all pinned Media Commons ambient scenes.');
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-red-500/10 text-red-700 dark:text-red-400 text-xs font-mono font-bold inline-flex items-center gap-1.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Clear Pinned Scenes</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playSelect();
+                          try {
+                            localStorage.removeItem(MEDIACOMMONS_WELCOME_KEY);
+                          } catch {
+                            // Storage ignore
+                          }
+                          setMediaNotice('Media Commons welcome screen will show next time it opens.');
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Replay Welcome Screen</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Reset Media Defaults */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                  <span className="text-xs text-zinc-600 dark:text-zinc-400">
+                    Restore StreamScout TV and Media Commons preferences to factory defaults.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playBack();
+                      resetMediaSettings();
+                      setMediaConfig(DEFAULT_MEDIA_SETTINGS);
+                      setCustomTopicInput(DEFAULT_MEDIA_SETTINGS.mediaCommonsDefaultTopic);
+                      setMediaNotice('Media & Stream defaults restored.');
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-bold"
+                  >
+                    Reset Media &amp; Stream Defaults
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* 3. LANGUAGE & REGION */}
             {activeTab === 'language' && (
               <div className="space-y-6">
@@ -2346,6 +2762,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onOpenSecurity={onOpenSecurity}
                 onOpenTerms={onOpenTerms}
                 onOpenPlayReview={onOpenPlayReview}
+                onReplaySetup={onReplaySetup}
+                onClearOfflineCache={onClearOfflineCache}
+                onSwitchToSettingsTab={(tab) => setActiveTab(tab)}
               />
             )}
           </div>

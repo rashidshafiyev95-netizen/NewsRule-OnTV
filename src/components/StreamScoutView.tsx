@@ -25,8 +25,11 @@ import { AppLanguage, getLanguageMeta, getTranslations } from '../services/i18n'
 import { AIStudioClient } from '../services/aiStudioClient';
 import { soundFx } from '../services/soundFx';
 import { FeatureWelcomeScreen } from './FeatureWelcomeScreen';
-
-const STREAMSCOUT_WELCOME_KEY = 'newsrule_streamscout_welcomed_v1';
+import {
+  STREAMSCOUT_WELCOME_KEY,
+  STREAM_SCOUT_CATEGORIES,
+  loadMediaSettings,
+} from '../services/mediaSettings';
 
 interface StreamScoutViewProps {
   isOpen: boolean;
@@ -35,15 +38,7 @@ interface StreamScoutViewProps {
   profile: DeviceProfile;
 }
 
-const STREAM_CATEGORIES: StreamScoutCategory[] = [
-  'All',
-  'Verified',
-  'News',
-  'Science',
-  'Documentary',
-  'Weather',
-  'Culture',
-];
+const STREAM_CATEGORIES: StreamScoutCategory[] = STREAM_SCOUT_CATEGORIES;
 
 export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
   isOpen,
@@ -53,13 +48,22 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
 }) => {
   const [channels, setChannels] = useState<StreamScoutChannel[]>([]);
   const [totalCatalogCount, setTotalCatalogCount] = useState<number>(0);
-  const [selectedCategory, setSelectedCategory] = useState<StreamScoutCategory>('All');
+  const [selectedCategory, setSelectedCategory] = useState<StreamScoutCategory>(
+    () => loadMediaSettings().streamScoutDefaultCategory
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeChannel, setActiveChannel] = useState<StreamScoutChannel | null>(null);
   const [customUrlInput, setCustomUrlInput] = useState<string>('');
-  const [useRelayProxy, setUseRelayProxy] = useState<boolean>(false);
+  const [useRelayProxy, setUseRelayProxy] = useState<boolean>(
+    () => loadMediaSettings().streamScoutUseRelay
+  );
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isMuted, setIsMuted] = useState<boolean>(
+    () => loadMediaSettings().streamScoutStartMuted
+  );
+  const [autoProbe, setAutoProbe] = useState<boolean>(
+    () => loadMediaSettings().streamScoutAutoProbe
+  );
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [needsPlayClick, setNeedsPlayClick] = useState<boolean>(false);
@@ -87,11 +91,23 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
-    try {
-      if (localStorage.getItem(STREAMSCOUT_WELCOME_KEY) !== 'true') {
-        setShowWelcome(true);
+    if (!isOpen) {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
       }
+      if (videoRef.current) {
+        videoRef.current.pause();
+      }
+      return;
+    }
+    const prefs = loadMediaSettings();
+    setSelectedCategory(prefs.streamScoutDefaultCategory);
+    setUseRelayProxy(prefs.streamScoutUseRelay);
+    setIsMuted(prefs.streamScoutStartMuted);
+    setAutoProbe(prefs.streamScoutAutoProbe);
+    try {
+      setShowWelcome(localStorage.getItem(STREAMSCOUT_WELCOME_KEY) !== 'true');
     } catch {
       // Storage ignore
     }
@@ -129,6 +145,11 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
     setProbeResult(probe);
     setIsProbing(false);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen || showWelcome || !autoProbe || !activeChannel?.streamUrl) return;
+    void handleRunProbe(activeChannel.streamUrl);
+  }, [isOpen, showWelcome, autoProbe, activeChannel?.streamUrl, handleRunProbe]);
 
   // Attach HLS.js or native HTML5 playback whenever activeChannel or relay mode changes
   useEffect(() => {
@@ -249,7 +270,11 @@ export const StreamScoutView: React.FC<StreamScoutViewProps> = ({
     if (!isOpen) return;
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         if (e.key === 'Escape') {
           (e.target as HTMLElement).blur();
         }

@@ -23,8 +23,12 @@ import { AIStudioClient } from '../services/aiStudioClient';
 import { speechAnchor } from '../services/speechAnchor';
 import { soundFx } from '../services/soundFx';
 import { FeatureWelcomeScreen } from './FeatureWelcomeScreen';
-
-const MEDIACOMMONS_WELCOME_KEY = 'newsrule_mediacommons_welcomed_v1';
+import {
+  MEDIACOMMONS_WELCOME_KEY,
+  MEDIA_COMMONS_FILTERS,
+  MEDIA_COMMONS_TOPICS,
+  loadMediaSettings,
+} from '../services/mediaSettings';
 
 interface MediaCommonsViewProps {
   isOpen: boolean;
@@ -37,21 +41,8 @@ interface MediaCommonsViewProps {
   onUseAsTheme?: (item: MediaCommonsItem) => void;
 }
 
-const TOPIC_PRESETS = [
-  'Baku Caspian',
-  'Earth from space NASA',
-  'Renewable wind solar',
-  'Deep ocean coral',
-  'Classical orchestra',
-  'Silk Road architecture',
-];
-
-const MEDIA_FILTERS: { id: MediaCommonsType; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'image', label: 'Images' },
-  { id: 'video', label: 'Video' },
-  { id: 'audio', label: 'Audio' },
-];
+const TOPIC_PRESETS = MEDIA_COMMONS_TOPICS;
+const MEDIA_FILTERS = MEDIA_COMMONS_FILTERS;
 
 export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
   isOpen,
@@ -63,9 +54,9 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
   activeThemeImageUrl,
   onUseAsTheme,
 }) => {
-  const [query, setQuery] = useState<string>('Baku Caspian');
-  const [searchInput, setSearchInput] = useState<string>('Baku Caspian');
-  const [mediaType, setMediaType] = useState<MediaCommonsType>('all');
+  const [query, setQuery] = useState<string>(() => loadMediaSettings().mediaCommonsDefaultTopic);
+  const [searchInput, setSearchInput] = useState<string>(() => loadMediaSettings().mediaCommonsDefaultTopic);
+  const [mediaType, setMediaType] = useState<MediaCommonsType>(() => loadMediaSettings().mediaCommonsDefaultType);
   const [items, setItems] = useState<MediaCommonsItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<MediaCommonsItem | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -91,11 +82,17 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      speechAnchor.stop();
+      setIsSpeakingItem(false);
+      return;
+    }
+    const prefs = loadMediaSettings();
+    setQuery(prefs.mediaCommonsDefaultTopic);
+    setSearchInput(prefs.mediaCommonsDefaultTopic);
+    setMediaType(prefs.mediaCommonsDefaultType);
     try {
-      if (localStorage.getItem(MEDIACOMMONS_WELCOME_KEY) !== 'true') {
-        setShowWelcome(true);
-      }
+      setShowWelcome(localStorage.getItem(MEDIACOMMONS_WELCOME_KEY) !== 'true');
     } catch {
       // Storage ignore
     }
@@ -148,7 +145,11 @@ export const MediaCommonsView: React.FC<MediaCommonsViewProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         if (e.key === 'Escape') {
           (e.target as HTMLElement).blur();
         }

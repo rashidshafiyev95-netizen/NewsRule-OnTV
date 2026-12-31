@@ -4,6 +4,7 @@ import {
   Box,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Cpu,
   Download,
@@ -13,11 +14,15 @@ import {
   Lock,
   Monitor,
   RefreshCw,
+  RotateCcw,
+  Search,
   ShieldCheck,
   Smartphone,
   Star,
+  Trash2,
   Tv,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   AppVersionInfo,
@@ -57,7 +62,99 @@ interface SupportUpdatesPanelProps {
   onOpenSecurity: () => void;
   onOpenTerms: () => void;
   onOpenPlayReview: () => void;
+  onReplaySetup?: () => void;
+  onClearOfflineCache?: () => number;
+  onSwitchToSettingsTab?: (tab: 'browser' | 'media' | 'display') => void;
 }
+
+interface HelpFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+  keywords: string;
+  actionLabel?: string;
+  actionTab?: 'browser' | 'media' | 'display';
+}
+
+const REMOTE_SHORTCUTS: Array<{ key: string; label: string }> = [
+  { key: 'K', label: 'Voice Mic' },
+  { key: 'W', label: 'Weather Map' },
+  { key: 'V', label: 'StreamScout TV' },
+  { key: 'M', label: 'Media Commons' },
+  { key: 'I', label: 'Web Browser' },
+  { key: 'J', label: 'Kids Mode' },
+  { key: 'G', label: 'Settings' },
+  { key: 'L', label: 'Languages' },
+  { key: 'C', label: 'Theme' },
+  { key: 'A', label: 'Ambient Mode' },
+  { key: 'B', label: 'Screensaver' },
+  { key: 'X', label: 'Teletext' },
+  { key: 'T', label: 'TV Profile' },
+  { key: 'S', label: 'Terms' },
+  { key: 'P', label: 'Read Aloud' },
+];
+
+const HELP_FAQ_ITEMS: HelpFaqItem[] = [
+  {
+    id: 'tv-setup',
+    question: 'How do I optimize NewsRule TV for a Smart TV or HDMI box?',
+    answer:
+      'Use the Host Classification Mode above to switch between Auto Detect, Smart TV, and External Box. If an older TV feels sluggish, press [T] to switch to the Old TV (Lite) profile or reduce motion inside Display & Theme.',
+    keywords: 'smart tv hdmi box remote slow lite profile performance setup',
+    actionLabel: 'Open Display & Theme',
+    actionTab: 'display',
+  },
+  {
+    id: 'browser-reader',
+    question: 'Why does a website open in Reader View or fail to load inside the Browser?',
+    answer:
+      'NewsRule TV fetches pages through a clean proxy for distraction-free TV reading and blocks unsafe embeds. Press [I] to open the browser, try switching Reader View or your default search engine, or use Reload if a site timed out.',
+    keywords: 'browser internet website reader view timeout search engine duckduckgo wikipedia',
+    actionLabel: 'Open Browser Settings',
+    actionTab: 'browser',
+  },
+  {
+    id: 'streamscout-relay',
+    question: 'What should I do if a StreamScout TV channel buffers or fails to play?',
+    answer:
+      'Enable Auto-use Safe Relay Proxy in Media & Streams settings to bypass cross-origin stream blocks, or turn on Auto-Probe Signal on Switch to inspect stream availability before tuning.',
+    keywords: 'streamscout live tv buffer cors relay stream error m3u8 hls video',
+    actionLabel: 'Open Media & Streams',
+    actionTab: 'media',
+  },
+  {
+    id: 'mediacommons-pins',
+    question: 'How do Media Commons themes and pinned ambient scenes work?',
+    answer:
+      'Open Media Commons [M] to search Wikimedia images, video, and audio. Any scene you pin automatically rotates during Ambient Mode [A], and you can manage defaults or clear pinned scenes in Media & Streams.',
+    keywords: 'media commons ambient mode pin scenes background theme photo video audio',
+    actionLabel: 'Open Media & Streams',
+    actionTab: 'media',
+  },
+  {
+    id: 'kids-pin',
+    question: 'How do I lock StreamScout TV, Media Commons, or enable Kids Mode?',
+    answer:
+      'Open the Parental tab in Settings to set a 4-digit PIN, lock StreamScout TV or Media Commons, hide breaking news alerts, and configure Kids Mode [J] screen-time limits.',
+    keywords: 'kids mode parental lock pin safe child timer',
+  },
+  {
+    id: 'auto-season',
+    question: 'How do Auto Season decorations and New Year fireworks work?',
+    answer:
+      'Auto Season detects your local date and time zone to show seasonal accents (including New Year celebrations Dec 28–Jan 3). You can pick a specific season, turn decor off, or replay the fireworks burst in Display & Theme.',
+    keywords: 'season decor new year fireworks winter spring summer autumn sparkle',
+    actionLabel: 'Open Display & Theme',
+    actionTab: 'display',
+  },
+  {
+    id: 'offline-cache',
+    question: 'How do I fix stale headlines, cached data, or repeat the welcome wizard?',
+    answer:
+      'Use Clear Offline Cache below to refresh saved headlines and local cache without erasing your account. Use Replay First-Time Setup to revisit the boot animation and setup wizard, or Check for Updates above.',
+    keywords: 'offline cache clear stale headlines reset wizard setup update version',
+  },
+];
 
 export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
   language,
@@ -69,6 +166,9 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
   onOpenSecurity,
   onOpenTerms,
   onOpenPlayReview,
+  onReplaySetup,
+  onClearOfflineCache,
+  onSwitchToSettingsTab,
 }) => {
   const t = getTranslations(language);
   const langMeta = getLanguageMeta(language);
@@ -105,9 +205,19 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
   });
   const [copiedNotice, setCopiedNotice] = useState<'device' | 'support' | 'error' | null>(null);
   const [expandedRelease, setExpandedRelease] = useState<string>(CURRENT_APP_VERSION);
+  const [faqQuery, setFaqQuery] = useState<string>('');
+  const [expandedFaqId, setExpandedFaqId] = useState<string>('tv-setup');
+  const [quickFixNotice, setQuickFixNotice] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+
+  const normalizedFaqQuery = faqQuery.trim().toLowerCase();
+  const filteredFaqItems = normalizedFaqQuery
+    ? HELP_FAQ_ITEMS.filter((item) =>
+        `${item.question} ${item.answer} ${item.keywords}`.toLowerCase().includes(normalizedFaqQuery)
+      )
+    : HELP_FAQ_ITEMS;
 
   const isMountedRef = useRef<boolean>(true);
   const rerunTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -606,105 +716,242 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
         </div>
       </div>
 
-      {/* 4. Support & Quick Troubleshooting */}
-      <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-          <LifeBuoy className="w-4 h-4 text-amber-700 dark:text-amber-400" />
-          <span>Support & Help</span>
+      {/* 4. NewsRule Support & Help */}
+      <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+            <LifeBuoy className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+            <span>NewsRule Support & Help</span>
+          </div>
+          <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
+            {REMOTE_SHORTCUTS.length} remote shortcuts · {HELP_FAQ_ITEMS.length} help topics
+          </span>
         </div>
 
-        <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 space-y-3">
+        <div className="p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 space-y-4">
           <div className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
-            Need help setting up NewsRule TV on a Smart TV or HDMI streaming box? Copy your full
-            diagnostics report below or jump straight to remote shortcuts and hardware specs.
+            Find answers for Smart TV setup, the built-in browser, StreamScout TV, Media Commons,
+            and Kids Mode. Copy your diagnostics report or run a quick fix below.
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
-            <div className="px-2.5 py-1.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-              <strong className="text-zinc-950 dark:text-amber-400">[K]</strong> Voice Mic
+          {quickFixNotice && (
+            <div className="px-3 py-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-300 text-xs font-mono">
+              {quickFixNotice}
             </div>
-            <div className="px-2.5 py-1.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-              <strong className="text-zinc-950 dark:text-amber-400">[W]</strong> Weather
+          )}
+
+          {/* Full Remote & Keyboard Shortcuts */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-mono uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+              Remote & Keyboard Shortcuts
             </div>
-            <div className="px-2.5 py-1.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-              <strong className="text-zinc-950 dark:text-amber-400">[V]</strong> StreamScout
-            </div>
-            <div className="px-2.5 py-1.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-              <strong className="text-zinc-950 dark:text-amber-400">[L]</strong> Languages
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
+              {REMOTE_SHORTCUTS.map((sc) => (
+                <div
+                  key={sc.key}
+                  className="px-2.5 py-1.5 rounded bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 truncate"
+                >
+                  <strong className="text-zinc-950 dark:text-amber-400">[{sc.key}]</strong>{' '}
+                  {sc.label}
+                </div>
+              ))}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => handleCopy('support')}
-              className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold flex items-center gap-1.5"
-            >
-              {copiedNotice === 'support' ? (
-                <Check className="w-3.5 h-3.5" />
-              ) : (
-                <HelpCircle className="w-3.5 h-3.5" />
+          {/* Searchable Help & Troubleshooting FAQ */}
+          <div className="space-y-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-mono uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+                Help & Troubleshooting FAQ
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute start-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={faqQuery}
+                  onChange={(e) => setFaqQuery(e.target.value)}
+                  placeholder="Search help topics..."
+                  className="w-full ps-8 pe-7 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono text-zinc-950 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:border-amber-500"
+                />
+                {faqQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear help search"
+                    onClick={() => setFaqQuery('')}
+                    className="absolute end-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredFaqItems.length === 0 ? (
+              <div className="px-3 py-4 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 text-center text-xs font-mono text-zinc-500 dark:text-zinc-400">
+                No matching help topics for &ldquo;{faqQuery.trim()}&rdquo;.
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {filteredFaqItems.map((item) => {
+                  const isExpanded = expandedFaqId === item.id || Boolean(normalizedFaqQuery);
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playFocus();
+                          setExpandedFaqId(expandedFaqId === item.id ? '' : item.id);
+                        }}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-start text-xs font-semibold text-zinc-950 dark:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800/70 transition-colors"
+                      >
+                        <span>{item.question}</span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${
+                            isExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      {isExpanded && (
+                        <div className="px-3.5 pb-3 pt-1.5 border-t border-zinc-200 dark:border-zinc-800 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed space-y-2">
+                          <p>{item.answer}</p>
+                          {item.actionTab && item.actionLabel && onSwitchToSettingsTab && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundFx.playSelect();
+                                onSwitchToSettingsTab(item.actionTab!);
+                              }}
+                              className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 hover:border-amber-500 text-[11px] font-mono font-bold text-amber-800 dark:text-amber-400"
+                            >
+                              {item.actionLabel}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Quick Fixes & Support Actions */}
+          <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+            <div className="text-[11px] font-mono uppercase tracking-wider font-bold text-zinc-500 dark:text-zinc-400">
+              Quick Fixes & Tools
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleCopy('support')}
+                className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold flex items-center gap-1.5"
+              >
+                {copiedNotice === 'support' ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <HelpCircle className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {copiedNotice === 'support'
+                    ? 'Diagnostics Copied'
+                    : copiedNotice === 'error'
+                    ? 'Copy Blocked'
+                    : 'Copy Support Report'}
+                </span>
+              </button>
+
+              {onReplaySetup && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playSelect();
+                    onCloseModal();
+                    onReplaySetup();
+                  }}
+                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                  <span>Replay First-Time Setup</span>
+                </button>
               )}
-              <span>
-                {copiedNotice === 'support'
-                  ? 'Diagnostics Copied'
-                  : copiedNotice === 'error'
-                  ? 'Copy Blocked'
-                  : 'Copy Support Report'}
-              </span>
-            </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.playSelect();
-                onCloseModal();
-                onOpenDiagnostics();
-              }}
-              className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
-            >
-              <Cpu className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
-              <span>Hardware Specs</span>
-            </button>
+              {onClearOfflineCache && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.playBack();
+                    const removed = onClearOfflineCache();
+                    setQuickFixNotice(
+                      removed > 0
+                        ? `Cleared ${removed} cached offline ${removed === 1 ? 'entry' : 'entries'}.`
+                        : 'Offline cache is already clean.'
+                    );
+                    getStorageEstimateInfo().then((info) => {
+                      if (isMountedRef.current) setStorageInfo(info);
+                    });
+                  }}
+                  className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-red-700 dark:text-red-400" />
+                  <span>Clear Offline Cache</span>
+                </button>
+              )}
 
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.playSelect();
-                onCloseModal();
-                onOpenSecurity();
-              }}
-              className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-              <span>Security</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playSelect();
+                  onCloseModal();
+                  onOpenDiagnostics();
+                }}
+                className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
+              >
+                <Cpu className="w-3.5 h-3.5 text-cyan-700 dark:text-cyan-400" />
+                <span>Hardware Specs</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.playSelect();
-                onCloseModal();
-                onOpenTerms();
-              }}
-              className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>{t.termsTitle}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playSelect();
+                  onCloseModal();
+                  onOpenSecurity();
+                }}
+                className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                <span>Security</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                soundFx.playSelect();
-                onCloseModal();
-                onOpenPlayReview();
-              }}
-              className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
-            >
-              <Star className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>{t.rateApp}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playSelect();
+                  onCloseModal();
+                  onOpenTerms();
+                }}
+                className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>{t.termsTitle}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playSelect();
+                  onCloseModal();
+                  onOpenPlayReview();
+                }}
+                className="px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold flex items-center gap-1.5"
+              >
+                <Star className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>{t.rateApp}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
