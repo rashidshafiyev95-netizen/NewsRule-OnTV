@@ -1,18 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
+  BookMarked,
   Check,
   Clock,
+  Compass,
   Cpu,
+  ExternalLink,
   EyeOff,
   Globe,
   HardDrive,
+  History,
   LifeBuoy,
   Lock,
   MapPin,
   Monitor,
   MoonStar,
   MousePointer2,
+  Plus,
   Radio,
   RotateCcw,
   Search,
@@ -73,11 +78,28 @@ import { AccountPanel } from './AccountPanel';
 import { CustomThemePanel } from './CustomThemePanel';
 import type { SignInProviderId } from '../lib/firebase';
 import type { SavedFamilyEntry } from '../services/familyAccounts';
+import {
+  BUILT_IN_ENGINES,
+  BrowserSettings,
+  DEFAULT_SETTINGS as DEFAULT_BROWSER_SETTINGS,
+  SearchEngineOption,
+  getActiveSearchEngine,
+  loadSettings as loadBrowserSettings,
+  sanitizeHttpUrl,
+  saveSettings as saveBrowserSettings,
+} from '../services/browserSettings';
+import {
+  SEASON_META,
+  SEASON_MODE_OPTIONS,
+  SeasonId,
+  SeasonMode,
+} from '../services/seasonalDecor';
 
 export type SettingsTab =
   | 'general'
   | 'account'
   | 'display'
+  | 'browser'
   | 'language'
   | 'parental'
   | 'audio'
@@ -170,6 +192,11 @@ interface SettingsModalProps {
   onChangeCustomTheme: (next: CustomThemeSettings) => { ok: boolean; error?: string };
   onResetCustomTheme: () => void;
   onOpenMediaCommons?: () => void;
+  onOpenBrowser?: () => void;
+  seasonMode: SeasonMode;
+  activeSeason: SeasonId | null;
+  onChangeSeasonMode: (mode: SeasonMode) => void;
+  onCelebrateSeason?: () => void;
   prefillEmail?: string | null;
   onClearPrefillEmail?: () => void;
 }
@@ -316,16 +343,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeCustomTheme,
   onResetCustomTheme,
   onOpenMediaCommons,
+  onOpenBrowser,
+  seasonMode,
+  activeSeason,
+  onChangeSeasonMode,
+  onCelebrateSeason,
   prefillEmail,
   onClearPrefillEmail,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab || 'general');
 
+  // Shared browser configuration state synced with localStorage
+  const [browserConfig, setBrowserConfig] = useState<BrowserSettings>(() => loadBrowserSettings());
+  const [customEngineName, setCustomEngineName] = useState<string>('');
+  const [customEngineUrl, setCustomEngineUrl] = useState<string>('');
+  const [customEngineError, setCustomEngineError] = useState<string | null>(null);
+  const [browserNotice, setBrowserNotice] = useState<string | null>(null);
+
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab || 'general');
+      setBrowserConfig(loadBrowserSettings());
+      setCustomEngineError(null);
+      setBrowserNotice(null);
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'browser') {
+      setBrowserConfig(loadBrowserSettings());
+    }
+  }, [isOpen, activeTab]);
+
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
   const [weatherSearch, setWeatherSearch] = useState<string>('');
@@ -378,7 +427,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
 
     const handleKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
         if (e.key === 'Escape') {
           (e.target as HTMLElement).blur();
         }
@@ -432,10 +485,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setIsParentalUnlocked(true);
   };
 
+  const updateBrowserConfig = (patch: Partial<BrowserSettings>) => {
+    setBrowserConfig((prev) => {
+      const next = { ...prev, ...patch };
+      saveBrowserSettings(next);
+      return next;
+    });
+  };
+
+  const handleAddCustomEngine = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = customEngineName.trim();
+    const urlTemplate = customEngineUrl.trim();
+    if (!name) {
+      setCustomEngineError('Enter a name for the search engine.');
+      return;
+    }
+    if (!urlTemplate.includes('%s')) {
+      setCustomEngineError('URL must include %s where the search query goes.');
+      return;
+    }
+    if (!sanitizeHttpUrl(urlTemplate.replace('%s', 'test'))) {
+      setCustomEngineError('Use a valid http:// or https:// address.');
+      return;
+    }
+    const newEngine: SearchEngineOption = {
+      id: `custom-${Date.now()}`,
+      name: name.slice(0, 32),
+      shortLabel: name.slice(0, 2).toUpperCase(),
+      urlTemplate,
+      isCustom: true,
+    };
+    soundFx.playSelect();
+    updateBrowserConfig({
+      customEngines: [...browserConfig.customEngines, newEngine],
+      defaultEngineId: newEngine.id,
+    });
+    setCustomEngineName('');
+    setCustomEngineUrl('');
+    setCustomEngineError(null);
+    setBrowserNotice(`Added ${newEngine.name} as default search engine.`);
+  };
+
+  const allBrowserEngines = [...BUILT_IN_ENGINES, ...browserConfig.customEngines];
+  const activeBrowserEngine = getActiveSearchEngine(browserConfig);
+
   const tabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'general', label: t.settingsGeneralTab, icon: <SlidersHorizontal className="w-4 h-4" /> },
     { id: 'account', label: 'Account', icon: <User className="w-4 h-4" /> },
     { id: 'display', label: t.settingsDisplayTab, icon: <Monitor className="w-4 h-4" /> },
+    { id: 'browser', label: 'Browser', icon: <Compass className="w-4 h-4" /> },
     { id: 'language', label: t.settingsLanguageRegionTab, icon: <Globe className="w-4 h-4" /> },
     { id: 'parental', label: t.settingsParentalTab, icon: <Lock className="w-4 h-4" /> },
     { id: 'audio', label: t.settingsAudioTab, icon: <Volume2 className="w-4 h-4" /> },
@@ -859,6 +958,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
+                {/* Auto Season & Holiday Decor */}
+                <div className="space-y-3 pt-4 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                      <Sparkles className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                      <span>Seasonal Decor &amp; Auto Season</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {activeSeason && (
+                        <span className="text-[11px] font-mono text-amber-800 dark:text-amber-400">
+                          Active: {SEASON_META[activeSeason].label}
+                        </span>
+                      )}
+                      {activeSeason && onCelebrateSeason && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundFx.playSelect();
+                            onCelebrateSeason();
+                          }}
+                          className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 dark:bg-amber-400 dark:hover:bg-amber-300 text-white dark:text-zinc-950 text-[11px] font-mono font-bold transition-colors"
+                        >
+                          {activeSeason === 'new-year' ? 'Fireworks' : 'Burst'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                    Automatically switches seasonal garland, accents, and countdown banner based on today&rsquo;s date in your time zone, or pick one manually.
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {SEASON_MODE_OPTIONS.map((opt) => {
+                      const active = seasonMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            soundFx.playToggleMode();
+                            onChangeSeasonMode(opt.id);
+                          }}
+                          className={`p-2.5 rounded-xl border-2 text-start transition-colors ${
+                            active
+                              ? 'border-zinc-950 bg-zinc-100 dark:border-amber-400 dark:bg-amber-400/15'
+                              : 'border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1 text-xs font-mono font-bold">
+                            <span className="truncate">{opt.label}</span>
+                            {active && <Check className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />}
+                          </div>
+                          <div className="text-[10px] text-zinc-600 dark:text-zinc-400 mt-0.5 truncate">
+                            {opt.hint}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Custom Photo Theme (MediaCommons or Your Own Photo) */}
                 <CustomThemePanel
                   customTheme={customTheme}
@@ -997,6 +1156,341 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {t.headerAmbient} [A]
                     </button>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* 2B. BROWSER CONFIGURATION */}
+            {activeTab === 'browser' && (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-bold font-display flex items-center gap-2">
+                      <Compass className="w-5 h-5 text-cyan-700 dark:text-cyan-400" />
+                      <span>Internet Browser Configuration</span>
+                    </h3>
+                    <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                      Changes sync instantly with the built-in browser and setup wizard.
+                    </p>
+                  </div>
+                  {onOpenBrowser && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundFx.playSelect();
+                        onClose();
+                        onOpenBrowser();
+                      }}
+                      className="px-3.5 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold inline-flex items-center gap-1.5"
+                    >
+                      <span>Open Browser [I]</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {browserNotice && (
+                  <div className="px-3.5 py-2 rounded-lg border border-amber-400/50 bg-amber-50 dark:bg-amber-500/10 text-xs font-mono text-amber-900 dark:text-amber-200">
+                    {browserNotice}
+                  </div>
+                )}
+
+                {/* Default Search Engine */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 flex items-center gap-1.5">
+                      <Search className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                      <span>Default Search Engine</span>
+                    </span>
+                    <span className="text-amber-800 dark:text-amber-400 font-bold">
+                      {activeBrowserEngine.name}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {allBrowserEngines.map((engine) => {
+                      const active = browserConfig.defaultEngineId === engine.id;
+                      return (
+                        <div
+                          key={engine.id}
+                          className={`rounded-xl border-2 p-2.5 flex items-center justify-between gap-2 transition-colors ${
+                            active
+                              ? 'border-zinc-950 bg-zinc-100 dark:border-amber-400 dark:bg-amber-400/15'
+                              : 'border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundFx.playSelect();
+                              updateBrowserConfig({ defaultEngineId: engine.id });
+                            }}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-start"
+                          >
+                            <span className="w-7 h-7 rounded-lg bg-zinc-200 dark:bg-zinc-800 text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
+                              {engine.shortLabel}
+                            </span>
+                            <span className="text-xs font-bold truncate">{engine.name}</span>
+                          </button>
+                          {engine.isCustom ? (
+                            <button
+                              type="button"
+                              aria-label={`Remove ${engine.name}`}
+                              onClick={() => {
+                                soundFx.playBack();
+                                const remaining = browserConfig.customEngines.filter(
+                                  (c) => c.id !== engine.id
+                                );
+                                updateBrowserConfig({
+                                  customEngines: remaining,
+                                  defaultEngineId:
+                                    browserConfig.defaultEngineId === engine.id
+                                      ? 'builtin'
+                                      : browserConfig.defaultEngineId,
+                                });
+                              }}
+                              className="p-1 text-zinc-400 hover:text-red-500 shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          ) : active ? (
+                            <Check className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Add Custom Search Engine */}
+                  <form
+                    onSubmit={handleAddCustomEngine}
+                    className="p-3.5 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 space-y-2.5"
+                  >
+                    <div className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
+                      Add Custom Search Engine
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <input
+                        type="text"
+                        value={customEngineName}
+                        onChange={(e) => {
+                          setCustomEngineName(e.target.value);
+                          setCustomEngineError(null);
+                        }}
+                        placeholder="Name (e.g. Startpage)"
+                        className="sm:col-span-4 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:border-amber-600 dark:focus:border-amber-400"
+                      />
+                      <input
+                        type="text"
+                        value={customEngineUrl}
+                        onChange={(e) => {
+                          setCustomEngineUrl(e.target.value);
+                          setCustomEngineError(null);
+                        }}
+                        placeholder="https://example.com/search?q=%s"
+                        className="sm:col-span-6 px-3 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-mono focus:outline-none focus:border-amber-600 dark:focus:border-amber-400"
+                      />
+                      <button
+                        type="submit"
+                        className="sm:col-span-2 px-3 py-2 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold flex items-center justify-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    {customEngineError && (
+                      <div className="text-[11px] font-mono text-red-600 dark:text-red-400">
+                        {customEngineError}
+                      </div>
+                    )}
+                  </form>
+                </div>
+
+                {/* Startup & Default Page Mode */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="space-y-2">
+                    <div className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                      On Startup
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                      {(
+                        [
+                          { id: 'newtab' as const, label: 'New Tab Page' },
+                          { id: 'restore' as const, label: 'Restore Tabs' },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            soundFx.playFocus();
+                            updateBrowserConfig({ startupMode: opt.id });
+                          }}
+                          className={`py-2 px-3 rounded-lg border font-bold transition-colors ${
+                            browserConfig.startupMode === opt.id
+                              ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                              : 'border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+                      Default Page Mode
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                      {(
+                        [
+                          { id: 'reader' as const, label: 'Reader View' },
+                          { id: 'live' as const, label: 'Live Web' },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            soundFx.playFocus();
+                            updateBrowserConfig({ defaultPageMode: opt.id });
+                          }}
+                          className={`py-2 px-3 rounded-lg border font-bold transition-colors ${
+                            browserConfig.defaultPageMode === opt.id
+                              ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                              : 'border-zinc-300 dark:border-zinc-800 hover:border-zinc-500'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Bookmarks Bar, History & Zoom */}
+                <div className="space-y-4 pt-4 border-t border-zinc-200 dark:border-zinc-800">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-bold font-display flex items-center gap-2">
+                        <BookMarked className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                        <span>Show Bookmarks Bar</span>
+                      </div>
+                      <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                        Display saved sites right below the address bar
+                      </div>
+                    </div>
+                    <SwitchControl
+                      checked={browserConfig.showBookmarksBar}
+                      label="Show Bookmarks Bar"
+                      onToggle={() => {
+                        soundFx.playToggleMode();
+                        updateBrowserConfig({ showBookmarksBar: !browserConfig.showBookmarksBar });
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-bold font-display flex items-center gap-2">
+                        <History className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                        <span>Save Browsing History</span>
+                      </div>
+                      <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                        Keep recent sites in the History panel for quick autocomplete
+                      </div>
+                    </div>
+                    <SwitchControl
+                      checked={browserConfig.saveHistory}
+                      label="Save Browsing History"
+                      onToggle={() => {
+                        soundFx.playToggleMode();
+                        updateBrowserConfig({ saveHistory: !browserConfig.saveHistory });
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-bold font-display">Default Page Zoom</div>
+                      <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
+                        Applies to Reader View text sizing when opening pages
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 font-mono text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playFocus();
+                          updateBrowserConfig({ defaultZoom: Math.max(80, browserConfig.defaultZoom - 10) });
+                        }}
+                        aria-label="Decrease browser zoom"
+                        className="w-7 h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 font-bold hover:border-amber-500"
+                      >
+                        -
+                      </button>
+                      <span className="w-12 text-center font-bold tabular-nums text-amber-800 dark:text-amber-400">
+                        {browserConfig.defaultZoom}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundFx.playFocus();
+                          updateBrowserConfig({ defaultZoom: Math.min(150, browserConfig.defaultZoom + 10) });
+                        }}
+                        aria-label="Increase browser zoom"
+                        className="w-7 h-7 rounded-lg border border-zinc-300 dark:border-zinc-700 font-bold hover:border-amber-500"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Data Cleanup & Reset */}
+                <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playBack();
+                      try {
+                        localStorage.removeItem('newsrule_browser_history_v1');
+                      } catch {
+                        // Storage ignore
+                      }
+                      setBrowserNotice('Browsing history cleared.');
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-red-500/10 text-red-700 dark:text-red-400 text-xs font-mono font-bold"
+                  >
+                    Clear Browsing History
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playBack();
+                      try {
+                        localStorage.removeItem('newsrule_browser_reading_list_v1');
+                      } catch {
+                        // Storage ignore
+                      }
+                      setBrowserNotice('Offline Reading List cleared.');
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-red-500/10 text-red-700 dark:text-red-400 text-xs font-mono font-bold"
+                  >
+                    Clear Reading List
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.playBack();
+                      updateBrowserConfig(DEFAULT_BROWSER_SETTINGS);
+                      setBrowserNotice('Browser settings reset to defaults.');
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-bold"
+                  >
+                    Reset Browser Defaults
+                  </button>
                 </div>
               </div>
             )}

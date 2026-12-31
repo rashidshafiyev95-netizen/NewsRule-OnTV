@@ -92,6 +92,19 @@ import { FirstBootScreen } from './components/FirstBootScreen';
 import { FirstTimeSetupScreen } from './components/FirstTimeSetupScreen';
 import { KidsModeView } from './components/KidsModeView';
 import { InternetBrowserModal } from './components/InternetBrowserModal';
+import {
+  NewYearFireworksOverlay,
+  SeasonalAmbientSparkles,
+  SeasonalBanner,
+  SeasonalGarland,
+} from './components/NewYearDecor';
+import {
+  SEASON_META,
+  SeasonMode,
+  loadSeasonMode,
+  resolveActiveSeason,
+  saveSeasonMode,
+} from './services/seasonalDecor';
 import { parseVoiceCommand } from './services/voiceCommands';
 import {
   SyncedUserPreferences,
@@ -162,6 +175,13 @@ export default function App() {
   const [prefillEmailRequest, setPrefillEmailRequest] = useState<string | null>(null);
   const [showVoiceModal, setShowVoiceModal] = useState<boolean>(false);
   const [showBrowser, setShowBrowser] = useState<boolean>(false);
+  const [seasonMode, setSeasonMode] = useState<SeasonMode>(() => loadSeasonMode());
+  const [fireworksBurstKey, setFireworksBurstKey] = useState<number>(0);
+
+  const handleChangeSeasonMode = useCallback((next: SeasonMode) => {
+    setSeasonMode(next);
+    saveSeasonMode(next);
+  }, []);
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [isAccountSyncing, setIsAccountSyncing] = useState<boolean>(false);
@@ -750,6 +770,7 @@ export default function App() {
     });
     handleToggleKidsMode(false);
     handleChangeKidsScreenTimeMinutes(30);
+    handleChangeSeasonMode('auto');
     try {
       localStorage.removeItem('newsrule_setup_completed_v1');
       localStorage.removeItem('newsrule_mediacommons_welcomed_v1');
@@ -782,6 +803,7 @@ export default function App() {
     handleChangeWeatherLocation,
     handleChangeCursorSettings,
     handleChangeParentalControls,
+    handleChangeSeasonMode,
   ]);
 
   // Subscribe to Firebase Auth state (optional equal-access accounts)
@@ -1938,6 +1960,10 @@ export default function App() {
   );
 
   const isLegacy = activeProfile === 'LEGACY_LITE';
+  const activeSeason = useMemo(
+    () => resolveActiveSeason(seasonMode, new Date(), timeZone),
+    [seasonMode, timeZone]
+  );
 
   return (
     <div
@@ -1994,6 +2020,12 @@ export default function App() {
 
       {/* Custom Configurable TV Pointer Cursor */}
       <TvCursor settings={cursorSettings} theme={effectiveTheme} />
+
+      {/* Seasonal Ambient Sparkles & Celebratory Burst */}
+      {activeSeason && !isLegacy && !kidsModeEnabled && !showFirstTimeSetup && !showStartup && (
+        <SeasonalAmbientSparkles season={activeSeason} />
+      )}
+      <NewYearFireworksOverlay burstKey={fireworksBurstKey} season={activeSeason || 'new-year'} />
 
       {/* First-Boot Power-On Animation (plays once right before first-time setup) */}
       <FirstBootScreen
@@ -2456,6 +2488,37 @@ export default function App() {
             <Cpu className="w-4 h-4" />
           </button>
 
+          {/* Seasonal Decor Toggle / Celebrate */}
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playSelect();
+              if (activeSeason) {
+                setFireworksBurstKey((k) => k + 1);
+              } else {
+                handleChangeSeasonMode('auto');
+                setFireworksBurstKey((k) => k + 1);
+              }
+            }}
+            className={`p-1.5 rounded-lg border transition-colors ${
+              activeSeason
+                ? 'bg-amber-100 hover:bg-amber-200 text-amber-800 border-amber-400/70 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 dark:text-amber-300 dark:border-amber-400/50'
+                : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border-zinc-300 dark:bg-zinc-900 dark:hover:bg-zinc-800 dark:text-zinc-400 dark:border-zinc-800'
+            }`}
+            title={
+              activeSeason
+                ? `Launch ${SEASON_META[activeSeason].label} Celebration`
+                : 'Enable Auto Season Decor'
+            }
+            aria-label={
+              activeSeason
+                ? `Launch ${SEASON_META[activeSeason].label} Celebration`
+                : 'Enable Auto Season Decor'
+            }
+          >
+            <Sparkles className="w-4 h-4" />
+          </button>
+
           {/* Google Play Review Star */}
           <button
             onClick={() => {
@@ -2469,7 +2532,27 @@ export default function App() {
             <Star className="w-4 h-4 fill-amber-500/20" />
           </button>
         </div>
+
+        {/* Subtle Twinkling Seasonal Garland along Header Edge */}
+        {activeSeason && !isLegacy && <SeasonalGarland season={activeSeason} />}
       </header>
+
+      {/* Seasonal Broadcast Banner (Auto Season / New Year 2027 Countdown) */}
+      {activeSeason && !kidsModeEnabled && !showFirstTimeSetup && !showStartup && (
+        <SeasonalBanner
+          season={activeSeason}
+          isAuto={seasonMode === 'auto'}
+          timeZone={timeZone}
+          onCelebrate={() => {
+            soundFx.playSelect();
+            setFireworksBurstKey((k) => k + 1);
+          }}
+          onDismiss={() => {
+            soundFx.playBack();
+            handleChangeSeasonMode('off');
+          }}
+        />
+      )}
 
       {/* Main Broadcast Stage */}
       <main dir={langMeta.dir} className="flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col">
@@ -2703,6 +2786,11 @@ export default function App() {
         onChangeCustomTheme={handleChangeCustomTheme}
         onResetCustomTheme={handleResetCustomTheme}
         onOpenMediaCommons={() => setShowMediaCommons(true)}
+        onOpenBrowser={() => setShowBrowser(true)}
+        seasonMode={seasonMode}
+        activeSeason={activeSeason}
+        onChangeSeasonMode={handleChangeSeasonMode}
+        onCelebrateSeason={() => setFireworksBurstKey((k) => k + 1)}
         profileMode={profileMode}
         activeProfile={activeProfile}
         hardwareSpecs={hardwareSpecs}

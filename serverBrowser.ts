@@ -26,8 +26,8 @@ export interface BrowserReaderPage {
 
 const MAX_HTML_BYTES = 1_500_000;
 const MAX_REDIRECTS = 4;
-const FETCH_TIMEOUT_MS = 8500;
-const USER_AGENT = 'NewsRuleTV-Browser/1.0 (+https://newsrule.tv; Reader Mode)';
+const FETCH_TIMEOUT_MS = 12000;
+const USER_AGENT = 'Mozilla/5.0 (compatible; NewsRuleTV/1.0)';
 
 const HTML_ENTITIES: Record<string, string> = {
   '&amp;': '&',
@@ -97,6 +97,7 @@ async function safeFetchFollowingRedirects(initialUrl: string): Promise<{
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5',
+        'Accept-Language': 'en-US,en;q=0.9',
       },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -158,7 +159,14 @@ async function readBodyCapped(resp: Response, maxBytes: number): Promise<string>
     offset += slice.byteLength;
   }
 
-  return new TextDecoder('utf-8', { fatal: false }).decode(combined);
+  const contentType = resp.headers.get('content-type') || '';
+  const charsetMatch = contentType.match(/charset=([a-zA-Z0-9_-]+)/i);
+  const charset = charsetMatch?.[1]?.toLowerCase() || 'utf-8';
+  try {
+    return new TextDecoder(charset, { fatal: false }).decode(combined);
+  } catch {
+    return new TextDecoder('utf-8', { fatal: false }).decode(combined);
+  }
 }
 
 function extractMetaContent(html: string, key: string): string {
@@ -226,14 +234,14 @@ export async function fetchBrowserReaderPage(rawUrl: string): Promise<BrowserRea
     };
   }
 
-  // Strip non-content sections before extracting plain text
+  // Strip non-content sections before extracting plain text (preserve <header> so titles aren't dropped)
   const cleaned = rawText
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
     .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, ' ')
     .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, ' ')
-    .replace(/<(?:nav|footer|aside|header|form)\b[^>]*>[\s\S]*?<\/(?:nav|footer|aside|header|form)>/gi, ' ');
+    .replace(/<(?:nav|footer|form)\b[^>]*>[\s\S]*?<\/(?:nav|footer|form)>/gi, ' ');
 
   const titleMatch = rawText.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const title =
@@ -274,7 +282,7 @@ export async function fetchBrowserReaderPage(rawUrl: string): Promise<BrowserRea
   let pMatch: RegExpExecArray | null;
   while ((pMatch = pRegex.exec(scope)) !== null && paragraphs.length < 60) {
     const txt = stripTags(pMatch[1]);
-    if (txt.length >= 35 && !paragraphs.includes(txt)) {
+    if (txt.length >= 18 && !paragraphs.includes(txt)) {
       paragraphs.push(txt);
     }
   }
@@ -340,96 +348,100 @@ export async function searchWeb(query: string): Promise<BrowserSearchResult[]> {
     results.push({ ...item, url: safeUrl });
   };
 
-  // Query Wikipedia Search API (public CORS-safe JSON, clean snippets)
-  try {
+  const wikiTask = (async (): Promise<BrowserSearchResult[]> => {
+    const items: BrowserSearchResult[] = [];
     const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=10&srsearch=${encodeURIComponent(q)}`;
     const resp = await fetch(wikiUrl, {
-      headers: { 'User-Agent': USER_AGENT },
+      headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'en-US,en;q=0.9' },
       signal: AbortSignal.timeout(7000),
     });
-    if (resp.ok) {
-      const data = (await resp.json()) as {
-        query?: {
-          search?: Array<{ title?: string; snippet?: string }>;
-        };
+    if (!resp.ok) return items;
+    const data = (await resp.json()) as {
+      query?: {
+        search?: Array<{ title?: string; snippet?: string }>;
       };
-      for (const hit of data.query?.search || []) {
-        if (!hit.title) continue;
-        const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`;
-        pushResult({
-          title: hit.title,
-          url: pageUrl,
-          snippet: stripTags(hit.snippet || ''),
-          domain: 'en.wikipedia.org',
-          source: 'Wikipedia',
-        });
-      }
+    };
+    for (const hit of data.query?.search || []) {
+      if (!hit.title) continue;
+      const pageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(hit.title.replace(/ /g, '_'))}`;
+      items.push({
+        title: hit.title,
+        url: pageUrl,
+        snippet: stripTags(hit.snippet || ''),
+        domain: 'en.wikipedia.org',
+        source: 'Wikipedia',
+      });
     }
-  } catch {
-    // Non-fatal fallback to DuckDuckGo Instant Answer below
-  }
+    return items;
+  })();
 
-  // Also query DuckDuckGo Instant Answer API for broad web topics
-  try {
+  const ddgTask = (async (): Promise<BrowserSearchResult[]> => {
+    const items: BrowserSearchResult[] = [];
     const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(q)}&format=json&no_html=1&skip_disambig=1`;
     const resp = await fetch(ddgUrl, {
-      headers: { 'User-Agent': USER_AGENT },
+      headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'en-US,en;q=0.9' },
       signal: AbortSignal.timeout(7000),
     });
-    if (resp.ok) {
-      const data = (await resp.json()) as {
-        Heading?: string;
-        AbstractText?: string;
-        AbstractURL?: string;
-        AbstractSource?: string;
-        RelatedTopics?: Array<{
-          Text?: string;
-          FirstURL?: string;
-          Topics?: Array<{ Text?: string; FirstURL?: string }>;
-        }>;
-      };
+    if (!resp.ok) return items;
+    const data = (await resp.json()) as {
+      Heading?: string;
+      AbstractText?: string;
+      AbstractURL?: string;
+      AbstractSource?: string;
+      RelatedTopics?: Array<{
+        Text?: string;
+        FirstURL?: string;
+        Topics?: Array<{ Text?: string; FirstURL?: string }>;
+      }>;
+    };
 
-      if (data.AbstractURL && data.AbstractText) {
+    if (data.AbstractURL && data.AbstractText) {
+      let host = 'web';
+      try {
+        host = new URL(data.AbstractURL).hostname;
+      } catch {
+        host = 'web';
+      }
+      items.push({
+        title: data.Heading || q,
+        url: data.AbstractURL,
+        snippet: data.AbstractText,
+        domain: host,
+        source: data.AbstractSource || host,
+      });
+    }
+
+    for (const topic of data.RelatedTopics || []) {
+      const subItems = topic.Topics ? topic.Topics : [topic];
+      for (const sub of subItems) {
+        if (!sub.FirstURL || !sub.Text) continue;
         let host = 'web';
         try {
-          host = new URL(data.AbstractURL).hostname;
+          host = new URL(sub.FirstURL).hostname;
         } catch {
           host = 'web';
         }
-        pushResult({
-          title: data.Heading || q,
-          url: data.AbstractURL,
-          snippet: data.AbstractText,
+        const titlePart = sub.Text.split(' - ')[0] || sub.Text.slice(0, 60);
+        items.push({
+          title: titlePart,
+          url: sub.FirstURL,
+          snippet: sub.Text,
           domain: host,
-          source: data.AbstractSource || host,
+          source: host.replace(/^www\./, ''),
         });
+        if (items.length >= 12) break;
       }
-
-      for (const topic of data.RelatedTopics || []) {
-        const subItems = topic.Topics ? topic.Topics : [topic];
-        for (const sub of subItems) {
-          if (!sub.FirstURL || !sub.Text) continue;
-          let host = 'web';
-          try {
-            host = new URL(sub.FirstURL).hostname;
-          } catch {
-            host = 'web';
-          }
-          const titlePart = sub.Text.split(' - ')[0] || sub.Text.slice(0, 60);
-          pushResult({
-            title: titlePart,
-            url: sub.FirstURL,
-            snippet: sub.Text,
-            domain: host,
-            source: host.replace(/^www\./, ''),
-          });
-          if (results.length >= 16) break;
-        }
-        if (results.length >= 16) break;
-      }
+      if (items.length >= 12) break;
     }
-  } catch {
-    // Return any Wikipedia results already gathered
+    return items;
+  })();
+
+  const [wikiRes, ddgRes] = await Promise.allSettled([wikiTask, ddgTask]);
+  if (wikiRes.status === 'fulfilled') {
+    for (const item of wikiRes.value) pushResult(item);
+  }
+  if (ddgRes.status === 'fulfilled') {
+    for (const item of ddgRes.value) pushResult(item);
   }
 
   return results.slice(0, 16);

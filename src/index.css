@@ -347,6 +347,36 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   animation: firstBootProgressBar 2.15s cubic-bezier(0.25, 0.8, 0.25, 1) 0.85s both;
 }
 
+@keyframes nyLightTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+
+@keyframes nySparkleFloat {
+  0%, 100% {
+    opacity: 0.18;
+    transform: translateY(0px) scale(0.85);
+  }
+  50% {
+    opacity: 0.72;
+    transform: translateY(-8px) scale(1.12);
+  }
+}
+
+.animate-ny-twinkle {
+  animation: nyLightTwinkle 2.6s ease-in-out infinite;
+}
+
+.animate-ny-sparkle {
+  animation: nySparkleFloat 4.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-startup-line,
   .animate-startup-reveal,
@@ -366,6 +396,8 @@ html.dark ::-webkit-scrollbar-thumb:hover {
   .animate-first-boot-subtitle,
   .animate-first-boot-meta,
   .animate-first-boot-progress,
+  .animate-ny-twinkle,
+  .animate-ny-sparkle,
   .animate-marquee {
     animation: none !important;
     transform: none !important;
@@ -394,6 +426,8 @@ html.reduce-motion-ui .animate-first-boot-wordmark,
 html.reduce-motion-ui .animate-first-boot-subtitle,
 html.reduce-motion-ui .animate-first-boot-meta,
 html.reduce-motion-ui .animate-first-boot-progress,
+html.reduce-motion-ui .animate-ny-twinkle,
+html.reduce-motion-ui .animate-ny-sparkle,
 html.reduce-motion-ui .animate-marquee {
   animation: none !important;
   transform: none !important;

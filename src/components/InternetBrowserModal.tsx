@@ -247,20 +247,52 @@ function getHostname(url: string): string {
   }
 }
 
-function renderHighlightedText(text: string, query: string): React.ReactNode {
+function renderHighlightedSegments(
+  text: string,
+  query: string,
+  startOffset: number,
+  activeIdx: number
+): { nodes: React.ReactNode; nextOffset: number } {
   const q = query.trim();
-  if (!q) return text;
+  if (!q) return { nodes: text, nextOffset: startOffset };
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
-  return parts.map((part, i) =>
-    part.toLowerCase() === q.toLowerCase() ? (
-      <mark key={i} className="bg-amber-300/90 text-zinc-950 rounded-sm px-0.5">
-        {part}
-      </mark>
-    ) : (
-      part
-    )
-  );
+  const regex = new RegExp(`(${escaped})`, 'gi');
+  const parts = text.split(regex);
+  let cursor = startOffset;
+  const nodes = parts.map((part, i) => {
+    if (part.toLowerCase() === q.toLowerCase()) {
+      const isActive = cursor === activeIdx;
+      cursor++;
+      return (
+        <mark
+          key={i}
+          data-find-active={isActive ? 'true' : undefined}
+          className={
+            isActive
+              ? 'bg-orange-500 text-white rounded-sm px-0.5 font-semibold'
+              : 'bg-amber-300/90 text-zinc-950 rounded-sm px-0.5'
+          }
+        >
+          {part}
+        </mark>
+      );
+    }
+    return part;
+  });
+  return { nodes, nextOffset: cursor };
+}
+
+function countQueryMatches(text: string, query: string): number {
+  const q = query.trim().toLowerCase();
+  if (!q) return 0;
+  const lower = text.toLowerCase();
+  let count = 0;
+  let pos = 0;
+  while ((pos = lower.indexOf(q, pos)) !== -1) {
+    count++;
+    pos += q.length;
+  }
+  return count;
 }
 
 export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
@@ -287,6 +319,8 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
   const [activeMatchIdx, setActiveMatchIdx] = useState<number>(0);
   const [zoomPercent, setZoomPercent] = useState<number>(() => loadSettings().defaultZoom);
   const [iframeKey, setIframeKey] = useState<number>(0);
+  const [reloadTick, setReloadTick] = useState<number>(0);
+  const [showNewTabEnginePicker, setShowNewTabEnginePicker] = useState<boolean>(false);
 
   // Add custom search engine form inside Settings
   const [customEngineName, setCustomEngineName] = useState<string>('');
@@ -301,7 +335,16 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
 
   const omniboxRef = useRef<HTMLInputElement | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const newTabEngineRef = useRef<HTMLDivElement | null>(null);
+  const viewportScrollRef = useRef<HTMLDivElement | null>(null);
+  const readingListRef = useRef<ReadingListItem[]>(readingList);
+  const openOfflinePageRef = useRef<BrowserReaderPage | null>(null);
   const requestSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    readingListRef.current = readingList;
+  }, [readingList]);
 
   const allSearchEngines = useMemo(
     () => [...BUILT_IN_ENGINES, ...settings.customEngines],
@@ -354,6 +397,9 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
     setShowSiteInfo(false);
     setShowMenu(false);
     setShowEnginePicker(false);
+    setShowNewTabEnginePicker(false);
+    setShowFindBar(false);
+    setFindQuery('');
   }, [currentEntry.kind, currentEntry.target, activeTabId]);
 
   useEffect(() => {
@@ -366,14 +412,47 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
       const fresh = loadSettings();
       setSettings(fresh);
       setZoomPercent(fresh.defaultZoom);
+      setHistoryList(loadHistory());
+      setReadingList(loadReadingList());
     } else {
       speechAnchor.stop();
       setShowMenu(false);
       setShowSiteInfo(false);
       setShowEnginePicker(false);
+      setShowNewTabEnginePicker(false);
       setShowFindBar(false);
+      setFindQuery('');
     }
   }, [isOpen]);
+
+  // Dismiss open toolbar popovers on outside click
+  useEffect(() => {
+    if (!isOpen || (!showMenu && !showEnginePicker && !showSiteInfo && !showNewTabEnginePicker)) {
+      return;
+    }
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (
+        (showMenu || showEnginePicker || showSiteInfo) &&
+        toolbarRef.current &&
+        !toolbarRef.current.contains(target)
+      ) {
+        setShowMenu(false);
+        setShowEnginePicker(false);
+        setShowSiteInfo(false);
+      }
+      if (
+        showNewTabEnginePicker &&
+        newTabEngineRef.current &&
+        !newTabEngineRef.current.contains(target)
+      ) {
+        setShowNewTabEnginePicker(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [isOpen, showMenu, showEnginePicker, showSiteInfo, showNewTabEnginePicker]);
 
   const handleNewTab = useCallback(() => {
     soundFx.playSelect();
@@ -566,8 +645,17 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
       return;
     }
 
+    // If opened directly from the Reading List, show snapshot instantly without flashing loader
+    const pendingOffline = openOfflinePageRef.current;
+    if (pendingOffline && pendingOffline.url === currentEntry.target) {
+      openOfflinePageRef.current = null;
+      setReaderPage(pendingOffline);
+      setLoading(false);
+      return;
+    }
+
     // Check offline Reading List cache first if available
-    const savedOffline = readingList.find((r) => r.url === currentEntry.target);
+    const savedOffline = readingListRef.current.find((r) => r.url === currentEntry.target);
     if (savedOffline && !navigator.onLine) {
       setReaderPage(savedOffline.page);
       setLoading(false);
@@ -610,26 +698,35 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
     currentEntry.kind,
     currentEntry.target,
     currentEntry.mode,
+    reloadTick,
     recordHistory,
     updateCurrentTabEntryTitle,
   ]);
 
   const findMatchCount = useMemo(() => {
-    const q = findQuery.trim().toLowerCase();
+    const q = findQuery.trim();
     if (!q || !readerPage) return 0;
-    const allText = [readerPage.title, readerPage.description, ...readerPage.paragraphs].join(' ').toLowerCase();
-    let count = 0;
-    let pos = 0;
-    while ((pos = allText.indexOf(q, pos)) !== -1) {
-      count++;
-      pos += q.length;
-    }
-    return count;
+    return (
+      countQueryMatches(readerPage.title, q) +
+      countQueryMatches(readerPage.description || '', q) +
+      readerPage.paragraphs.reduce((sum, p) => sum + countQueryMatches(p, q), 0)
+    );
   }, [findQuery, readerPage]);
 
   useEffect(() => {
     setActiveMatchIdx(0);
   }, [findQuery, readerPage]);
+
+  // Scroll the active Find-in-Page match into view
+  useEffect(() => {
+    if (!showFindBar || !findQuery.trim() || findMatchCount === 0) return;
+    const container = viewportScrollRef.current;
+    if (!container) return;
+    const activeEl = container.querySelector('mark[data-find-active="true"]');
+    if (activeEl instanceof HTMLElement) {
+      activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeMatchIdx, showFindBar, findQuery, findMatchCount]);
 
   const suggestions = useMemo(() => {
     if (!omniboxFocused) return [];
@@ -771,34 +868,13 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
   const handleReload = () => {
     if (!activeTab) return;
     soundFx.playFocus();
+    setErrorMsg(null);
     if (currentEntry.kind === 'page' && currentEntry.mode === 'live') {
       setIframeKey((k) => k + 1);
       return;
     }
-    if (currentEntry.kind === 'page' && currentEntry.mode === 'reader') {
-      const seq = ++requestSeqRef.current;
-      setLoading(true);
-      setErrorMsg(null);
-      fetch(`/api/browser/reader?url=${encodeURIComponent(currentEntry.target)}`)
-        .then(async (res) => {
-          const data = (await res.json()) as {
-            success?: boolean;
-            page?: BrowserReaderPage;
-            error?: string;
-          };
-          if (seq !== requestSeqRef.current) return;
-          if (!res.ok || !data.success || !data.page) {
-            throw new Error(data.error || 'Could not reload page.');
-          }
-          setReaderPage(data.page);
-        })
-        .catch((err: unknown) => {
-          if (seq !== requestSeqRef.current) return;
-          setErrorMsg(err instanceof Error ? err.message : 'Reload failed.');
-        })
-        .finally(() => {
-          if (seq === requestSeqRef.current) setLoading(false);
-        });
+    if (currentEntry.kind === 'page' || currentEntry.kind === 'search') {
+      setReloadTick((t) => t + 1);
     }
   };
 
@@ -1055,7 +1131,10 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
       </div>
 
       {/* 2. CHROMIUM TOOLBAR & OMNIBOX */}
-      <div className="relative bg-white dark:bg-[#35363A] border-b border-[#DADCE0] dark:border-[#202124] px-2.5 py-1.5 flex items-center gap-1.5">
+      <div
+        ref={toolbarRef}
+        className="relative bg-white dark:bg-[#35363A] border-b border-[#DADCE0] dark:border-[#202124] px-2.5 py-1.5 flex items-center gap-1.5"
+      >
         <button
           type="button"
           onClick={handleGoBack}
@@ -1505,6 +1584,16 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
               type="text"
               value={findQuery}
               onChange={(e) => setFindQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && findMatchCount > 0) {
+                  e.preventDefault();
+                  setActiveMatchIdx((i) =>
+                    e.shiftKey
+                      ? (i - 1 + findMatchCount) % Math.max(1, findMatchCount)
+                      : (i + 1) % Math.max(1, findMatchCount)
+                  );
+                }
+              }}
               placeholder="Find in page..."
               className="w-40 bg-transparent outline-none"
             />
@@ -1547,7 +1636,10 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
           </div>
         )}
 
-        <div className="flex-1 min-w-0 h-full overflow-y-auto bg-white dark:bg-[#202124]">
+        <div
+          ref={viewportScrollRef}
+          className="flex-1 min-w-0 h-full overflow-y-auto bg-white dark:bg-[#202124]"
+        >
           {/* NEW TAB PAGE */}
           {currentEntry.kind === 'home' && (
             <div className="max-w-3xl mx-auto px-6 py-16 sm:py-20 flex flex-col items-center space-y-10">
@@ -1574,31 +1666,75 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
                     Change
                   </button>
                 </p>
+                <p className="text-[11px] font-mono text-amber-700 dark:text-amber-400 tracking-wider uppercase">
+                  Happy New Year 2027
+                </p>
               </div>
 
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleNavigateInput(omniboxText);
-                }}
-                className="w-full max-w-xl flex items-center gap-3 px-4 h-12 rounded-full bg-white dark:bg-[#303134] border border-[#DADCE0] dark:border-[#3C4043] shadow-sm focus-within:shadow-md transition-shadow"
-              >
-                <button
-                  type="button"
-                  onClick={() => setSidePanel('settings')}
-                  title={`Search engine: ${activeEngine.name} (click to change)`}
-                  className="px-2 py-1 rounded-full bg-[#F1F3F4] dark:bg-[#202124] text-[11px] font-mono font-bold text-[#1A73E8] dark:text-[#8AB4F8] shrink-0"
+              <div ref={newTabEngineRef} className="relative w-full max-w-xl">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleNavigateInput(omniboxText);
+                  }}
+                  className="w-full flex items-center gap-3 px-4 h-12 rounded-full bg-white dark:bg-[#303134] border border-[#DADCE0] dark:border-[#3C4043] shadow-sm focus-within:shadow-md transition-shadow"
                 >
-                  {activeEngine.shortLabel}
-                </button>
-                <input
-                  type="text"
-                  value={omniboxText}
-                  onChange={(e) => setOmniboxText(e.target.value)}
-                  placeholder={`Search ${activeEngine.name} or type a URL`}
-                  className="w-full bg-transparent outline-none text-sm"
-                />
-              </form>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewTabEnginePicker((v) => !v)}
+                    title={`Search engine: ${activeEngine.name} (click to switch)`}
+                    aria-label="Switch default search engine"
+                    className="px-2 py-1 rounded-full bg-[#F1F3F4] dark:bg-[#202124] hover:bg-[#E8EAED] dark:hover:bg-[#3C4043] text-[11px] font-mono font-bold text-[#1A73E8] dark:text-[#8AB4F8] shrink-0 transition-colors"
+                  >
+                    {activeEngine.shortLabel}
+                  </button>
+                  <input
+                    type="text"
+                    value={omniboxText}
+                    onChange={(e) => setOmniboxText(e.target.value)}
+                    placeholder={`Search ${activeEngine.name} or type a URL`}
+                    className="w-full bg-transparent outline-none text-sm"
+                  />
+                </form>
+
+                {showNewTabEnginePicker && (
+                  <div className="absolute left-2 top-14 z-40 w-64 rounded-2xl bg-white dark:bg-[#292A2D] border border-[#DADCE0] dark:border-[#3C4043] shadow-xl py-1.5 text-xs">
+                    <div className="px-3.5 py-1.5 text-[11px] font-semibold text-[#5F6368] dark:text-[#9AA0A6]">
+                      Choose default search engine
+                    </div>
+                    {allSearchEngines.map((eng) => {
+                      const selected = eng.id === activeEngine.id;
+                      return (
+                        <button
+                          key={eng.id}
+                          type="button"
+                          onClick={() => {
+                            updateSettings({ defaultEngineId: eng.id });
+                            setShowNewTabEnginePicker(false);
+                            soundFx.playFocus();
+                          }}
+                          className="w-full px-3.5 py-2 flex items-center justify-between hover:bg-[#F1F3F4] dark:hover:bg-[#35363A]"
+                        >
+                          <span className="truncate font-medium">{eng.name}</span>
+                          {selected && <Check className="w-3.5 h-3.5 text-[#1A73E8] dark:text-[#8AB4F8] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                    <div className="my-1 border-t border-[#DADCE0] dark:border-[#3C4043]" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewTabEnginePicker(false);
+                        setSidePanel('settings');
+                      }}
+                      className="w-full px-3.5 py-2 flex items-center gap-2 text-[#1A73E8] dark:text-[#8AB4F8] hover:bg-[#F1F3F4] dark:hover:bg-[#35363A] font-medium"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                      <span>Manage search engines</span>
+                    </button>
+                  </div>
+                )}
+              </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-xl">
                 {QUICK_SITES.map((site) => (
@@ -1797,25 +1933,59 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
                 </div>
               </div>
 
-              <header className="space-y-3">
-                <h1 className="text-2xl sm:text-4xl font-bold font-display leading-tight tracking-tight">
-                  {renderHighlightedText(readerPage.title, findQuery)}
-                </h1>
-                {readerPage.description && (
-                  <p className="text-base text-[#5F6368] dark:text-[#BDC1C6] leading-relaxed">
-                    {renderHighlightedText(readerPage.description, findQuery)}
-                  </p>
-                )}
-              </header>
+              {(() => {
+                let offset = 0;
+                const titleSeg = renderHighlightedSegments(readerPage.title, findQuery, offset, activeMatchIdx);
+                offset = titleSeg.nextOffset;
+                const descSeg = readerPage.description
+                  ? renderHighlightedSegments(readerPage.description, findQuery, offset, activeMatchIdx)
+                  : null;
+                if (descSeg) offset = descSeg.nextOffset;
+                const paraSegs = readerPage.paragraphs.map((para) => {
+                  const seg = renderHighlightedSegments(para, findQuery, offset, activeMatchIdx);
+                  offset = seg.nextOffset;
+                  return seg.nodes;
+                });
 
-              <div
-                className="space-y-4 leading-relaxed font-sans"
-                style={{ fontSize: `${zoomPercent / 100}rem` }}
-              >
-                {readerPage.paragraphs.map((para, idx) => (
-                  <p key={idx}>{renderHighlightedText(para, findQuery)}</p>
-                ))}
-              </div>
+                return (
+                  <>
+                    <header className="space-y-3">
+                      <h1 className="text-2xl sm:text-4xl font-bold font-display leading-tight tracking-tight">
+                        {titleSeg.nodes}
+                      </h1>
+                      {descSeg && (
+                        <p className="text-base text-[#5F6368] dark:text-[#BDC1C6] leading-relaxed">
+                          {descSeg.nodes}
+                        </p>
+                      )}
+                    </header>
+
+                    {readerPage.headings.length > 1 && (
+                      <section className="p-4 rounded-xl bg-[#F8F9FA] dark:bg-[#292A2D] border border-[#E8EAED] dark:border-[#3C4043] space-y-2">
+                        <h2 className="text-[11px] font-mono uppercase tracking-wider text-[#5F6368] dark:text-[#9AA0A6] font-semibold">
+                          Key Sections
+                        </h2>
+                        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-[#202124] dark:text-[#E8EAED]">
+                          {readerPage.headings.slice(0, 8).map((heading, idx) => (
+                            <li key={idx} className="truncate">
+                              · {heading}
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    )}
+
+                    <div
+                      className="space-y-4 leading-relaxed font-sans"
+                      style={{ fontSize: `${zoomPercent / 100}rem` }}
+                    >
+                      {paraSegs.map((content, idx) => (
+                        <p key={idx}>{content}</p>
+                      ))}
+                    </div>
+                  </>
+                );
+              })()}
 
               {readerPage.links.length > 0 && (
                 <section className="pt-6 border-t border-[#E8EAED] dark:border-[#3C4043] space-y-3">
@@ -1968,13 +2138,13 @@ export const InternetBrowserModal: React.FC<InternetBrowserModalProps> = ({
                           type="button"
                           onClick={() => {
                             setSidePanel('none');
+                            openOfflinePageRef.current = { ...item.page, url: item.url };
                             navigateActiveTab({
                               kind: 'page',
                               target: item.url,
                               title: item.title,
                               mode: 'reader',
                             });
-                            setReaderPage(item.page);
                           }}
                           className="flex-1 min-w-0 text-start"
                         >
