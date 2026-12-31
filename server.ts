@@ -23,6 +23,7 @@ import {
   fetchBrowserReaderPage,
   searchWeb,
 } from './serverBrowser';
+import { registerMsxRoutes } from './serverMsx';
 import {
   APP_RELEASES,
   CURRENT_APP_VERSION,
@@ -460,6 +461,9 @@ app.get('/api/browser/search', async (req, res) => {
     });
   }
 });
+
+// Media Station X (MSX) CORS-enabled Smart TV portal routes
+registerMsxRoutes(app);
 
 // Full-stack Vite integration
 async function startServer() {

@@ -8,11 +8,13 @@ import {
   Copy,
   Cpu,
   Download,
+  ExternalLink,
   HelpCircle,
   Info,
   LifeBuoy,
   Lock,
   Monitor,
+  Radio,
   RefreshCw,
   RotateCcw,
   Search,
@@ -51,6 +53,12 @@ import { detectHardwareSpecs } from '../services/hardwareDetector';
 import { getResolvedTimeZoneName } from '../services/timeUtils';
 import { AppLanguage, getLanguageMeta, getTranslations } from '../services/i18n';
 import { soundFx } from '../services/soundFx';
+import {
+  MsxProbeResult,
+  detectMsxRuntime,
+  getMsxEndpointUrls,
+  testMsxEndpoints,
+} from '../services/msxSupport';
 
 interface SupportUpdatesPanelProps {
   language: AppLanguage;
@@ -148,6 +156,13 @@ const HELP_FAQ_ITEMS: HelpFaqItem[] = [
     actionTab: 'display',
   },
   {
+    id: 'media-station-x',
+    question: 'How do I add NewsRule TV to Media Station X (MSX) on my Smart TV?',
+    answer:
+      'Open Media Station X on your Smart TV, go to Settings → Start Parameter → Setup, and enter this app’s Start Parameter host shown in the Media Station X card above. MSX automatically loads /msx/start.json with CORS enabled so you can launch the full app or browse Live TV, Headlines, Media Commons, and Weather natively.',
+    keywords: 'media station x msx start parameter smart tv samsung lg tizen webos android fire tv setup json cors',
+  },
+  {
     id: 'offline-cache',
     question: 'How do I fix stale headlines, cached data, or repeat the welcome wizard?',
     answer:
@@ -204,6 +219,9 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
     localKeysCount: 0,
   });
   const [copiedNotice, setCopiedNotice] = useState<'device' | 'support' | 'error' | null>(null);
+  const [msxCopiedField, setMsxCopiedField] = useState<'host' | 'start' | 'menu' | 'error' | null>(null);
+  const [msxTesting, setMsxTesting] = useState<boolean>(false);
+  const [msxProbe, setMsxProbe] = useState<MsxProbeResult | null>(null);
   const [expandedRelease, setExpandedRelease] = useState<string>(CURRENT_APP_VERSION);
   const [faqQuery, setFaqQuery] = useState<string>('');
   const [expandedFaqId, setExpandedFaqId] = useState<string>('tv-setup');
@@ -211,6 +229,8 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
+  const msxRuntime = detectMsxRuntime();
+  const msxUrls = getMsxEndpointUrls();
 
   const normalizedFaqQuery = faqQuery.trim().toLowerCase();
   const filteredFaqItems = normalizedFaqQuery
@@ -398,6 +418,53 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
     }, 2200);
   };
 
+  const handleCopyMsxValue = async (field: 'host' | 'start' | 'menu', value: string) => {
+    soundFx.playSelect();
+    let copied = false;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(value);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+    if (!copied && typeof document !== 'undefined') {
+      const ta = document.createElement('textarea');
+      ta.value = value;
+      ta.setAttribute('readonly', 'true');
+      ta.setAttribute('data-nr-clipboard', 'true');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      ta.style.pointerEvents = 'none';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+    if (!isMountedRef.current) return;
+    setMsxCopiedField(copied ? field : 'error');
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      if (isMountedRef.current) setMsxCopiedField(null);
+      copyTimerRef.current = null;
+    }, 2200);
+  };
+
+  const handleTestMsx = useCallback(async () => {
+    soundFx.playSelect();
+    setMsxTesting(true);
+    const result = await testMsxEndpoints();
+    if (!isMountedRef.current) return;
+    setMsxProbe(result);
+    setMsxTesting(false);
+  }, []);
+
   const renderHostIcon = () => {
     if (hostReport.kind === 'EXTERNAL_SMART_BOX') {
       return <Box className="w-6 h-6 text-cyan-700 dark:text-cyan-400 shrink-0" />;
@@ -527,6 +594,146 @@ export const SupportUpdatesPanel: React.FC<SupportUpdatesPanelProps> = ({
               </li>
             ))}
           </ul>
+        </div>
+      </div>
+
+      {/* 1B. Media Station X (MSX) Smart TV Integration */}
+      <div className="p-4 sm:p-5 rounded-xl border-2 border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950/70 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800">
+              <Radio className="w-6 h-6 text-cyan-700 dark:text-cyan-400 shrink-0" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                <span>Media Station X (MSX)</span>
+                <span
+                  className={`font-bold ${
+                    msxRuntime.isMsxEnvironment
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-amber-800 dark:text-amber-400'
+                  }`}
+                >
+                  · {msxRuntime.isMsxEnvironment ? 'Running in MSX' : 'Ready for Smart TVs'}
+                </span>
+              </div>
+              <div className="text-lg font-bold font-display text-zinc-950 dark:text-white leading-tight mt-0.5">
+                Launch NewsRule TV in Media Station X
+              </div>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1 max-w-xl">
+                Connect Samsung Tizen, LG webOS, Android TV, Fire TV, Vidaa, or Apple TV via Media
+                Station X. Includes CORS-enabled native JSON feeds for Headlines, StreamScout Live
+                TV, Media Commons, and Weather plus deep-link launchers.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleTestMsx}
+              disabled={msxTesting}
+              className="px-3 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 text-white dark:bg-amber-400 dark:hover:bg-amber-300 dark:text-zinc-950 text-xs font-mono font-bold flex items-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${msxTesting ? 'animate-spin' : ''}`} />
+              <span>{msxTesting ? 'Testing...' : 'Test MSX Feeds'}</span>
+            </button>
+            <a
+              href={msxUrls.simulatorUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-xs font-mono font-semibold inline-flex items-center gap-1.5"
+            >
+              <span>Open in MSX Web</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        </div>
+
+        {msxProbe && (
+          <div
+            className={`px-3.5 py-2 rounded-lg border text-xs font-mono flex items-center gap-2 ${
+              msxProbe.ok
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-300'
+                : 'border-red-500/40 bg-red-500/10 text-red-900 dark:text-red-300'
+            }`}
+          >
+            {msxProbe.ok ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            )}
+            <span className="break-words">{msxProbe.message}</span>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          {(
+            [
+              {
+                id: 'host' as const,
+                label: 'Start Parameter (Host)',
+                value: msxUrls.startParameterHost,
+              },
+              {
+                id: 'start' as const,
+                label: 'start.json URL',
+                value: msxUrls.startJsonUrl,
+              },
+              {
+                id: 'menu' as const,
+                label: 'menu.json URL',
+                value: msxUrls.menuJsonUrl,
+              },
+            ]
+          ).map((row) => (
+            <div
+              key={row.id}
+              className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 flex flex-wrap items-center justify-between gap-2 text-xs font-mono"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="text-[10px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+                  {row.label}
+                </div>
+                <div className="text-zinc-950 dark:text-zinc-100 font-semibold truncate">
+                  {row.value}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopyMsxValue(row.id, row.value)}
+                className="px-2.5 py-1 rounded border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+              >
+                {msxCopiedField === row.id ? (
+                  <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <Copy className="w-3 h-3" />
+                )}
+                <span>
+                  {msxCopiedField === row.id
+                    ? 'Copied'
+                    : msxCopiedField === 'error'
+                    ? 'Blocked'
+                    : 'Copy'}
+                </span>
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="text-zinc-600 dark:text-zinc-400">
+            <strong className="text-zinc-900 dark:text-zinc-100">TV Setup:</strong> Open MSX →
+            Settings → Start Parameter → Setup → enter the host above and confirm.
+          </div>
+          <a
+            href={msxUrls.startJsonUrl}
+            download="start.json"
+            className="px-3 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:border-zinc-500 text-[11px] font-mono font-bold inline-flex items-center gap-1.5 shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download start.json</span>
+          </a>
         </div>
       </div>
 

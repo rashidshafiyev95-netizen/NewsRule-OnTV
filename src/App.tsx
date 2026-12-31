@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { User as FirebaseUser } from 'firebase/auth';
 import {
   Tv,
@@ -59,6 +59,7 @@ import {
   saveWeatherLocation,
 } from './services/weatherLocations';
 import { resetMediaSettings } from './services/mediaSettings';
+import { detectMsxRuntime } from './services/msxSupport';
 import { AIStudioClient } from './services/aiStudioClient';
 import { getMockArticlesForLanguage } from './data/mockNews';
 import {
@@ -387,6 +388,7 @@ export default function App() {
   const [pinPromptError, setPinPromptError] = useState<string | null>(null);
   const [showFirstTimeSetup, setShowFirstTimeSetup] = useState<boolean>(() => {
     try {
+      if (detectMsxRuntime().isMsxEnvironment) return false;
       return localStorage.getItem('newsrule_setup_completed_v1') !== 'true';
     } catch {
       return false;
@@ -394,6 +396,7 @@ export default function App() {
   });
   const [showFirstBootAnimation, setShowFirstBootAnimation] = useState<boolean>(() => {
     try {
+      if (detectMsxRuntime().isMsxEnvironment) return false;
       return localStorage.getItem('newsrule_setup_completed_v1') !== 'true';
     } catch {
       return false;
@@ -401,6 +404,7 @@ export default function App() {
   });
   const [showStartup, setShowStartup] = useState<boolean>(() => {
     try {
+      if (detectMsxRuntime().isMsxEnvironment) return false;
       return localStorage.getItem('newsrule_startup_enabled') !== 'false';
     } catch {
       return true;
@@ -1441,6 +1445,40 @@ export default function App() {
     setShowStreamScout(false);
     setShowMediaCommons(true);
   }, [showMediaCommons, parentalControls.enabled, parentalControls.lockMediaCommons]);
+
+  // Honor Media Station X (MSX) deep-link launch targets once on initial mount
+  const msxLaunchHandledRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (msxLaunchHandledRef.current) return;
+    msxLaunchHandledRef.current = true;
+    const msx = detectMsxRuntime();
+    if (!msx.launchTarget) return;
+    switch (msx.launchTarget) {
+      case 'streams':
+        openStreamScoutWithGate();
+        break;
+      case 'media':
+        openMediaCommonsWithGate();
+        break;
+      case 'browser':
+        setShowBrowser(true);
+        break;
+      case 'kids':
+        handleToggleKidsMode(true);
+        break;
+      case 'weather':
+        setActiveCategory('Weather');
+        break;
+      case 'settings':
+        setShowSettingsModal(true);
+        break;
+      case 'ambient':
+        setIsAmbientMode(true);
+        break;
+      default:
+        break;
+    }
+  }, [openStreamScoutWithGate, openMediaCommonsWithGate, handleToggleKidsMode]);
 
   const handleSubmitPinGate = (e: React.FormEvent) => {
     e.preventDefault();

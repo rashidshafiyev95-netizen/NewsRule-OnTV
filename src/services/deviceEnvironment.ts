@@ -6,6 +6,7 @@ import {
   HostEnvironmentReport,
   HostOverrideMode,
 } from '../types/news';
+import { detectMsxRuntime } from './msxSupport';
 
 export const CURRENT_APP_VERSION = '2.5.0';
 export const CURRENT_BUILD_ID = '2.5.0-20261223-1';
@@ -197,6 +198,19 @@ export function detectHostEnvironment(
       confidence = 'high';
       signals.push(`Standard browser runtime (${specs.platformLabel})`);
     }
+  }
+
+  // Check Media Station X launcher runtime
+  const msxInfo = detectMsxRuntime();
+  if (msxInfo.isMsxEnvironment) {
+    if (detectedKind === 'DESKTOP') {
+      detectedKind = 'SMART_TV';
+      detectedModel = 'Media Station X (MSX)';
+      confidence = 'high';
+    }
+    signals.push(
+      msxInfo.detectionReason || 'Media Station X (MSX) launcher detected'
+    );
   }
 
   // Add corroborating hardware & input signals
